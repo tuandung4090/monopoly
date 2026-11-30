@@ -1,0 +1,28 @@
+import { GameRules, GameState } from "./game";
+
+export interface LobbyPlayer {
+  id: string;
+  name: string;
+  color: string;
+  joinedAt: number;
+  isBot?: boolean;
+}
+
+export interface ChatMessage {
+  id: string;
+  senderName: string;
+  senderColor: string;
+  text: string;
+  createdAt: number;
+}
+
+export interface RoomData {
+  id: string;
+  hostId: string;
+  mapId: string;
+  rules: GameRules;
+  lobbyPlayers?: Record<string, LobbyPlayer>;
+  gameState?: GameState | null;
+  chat?: Record<string, ChatMessage>;
+  createdAt: number;
+}
