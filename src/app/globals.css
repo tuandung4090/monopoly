@@ -12,79 +12,112 @@
 }
 
 [data-theme="dark"] {
-  --background: #090a0f;
+  --background: #06070a;
   --foreground: #f4f6fb;
-  --panel-bg: #11131c;
-  --panel-sub: #191d2b;
-  --board-bg: #0e1017;
-  --center-bg: #0b0d13;
-  --border-subtle: rgba(255, 255, 255, 0.09);
+  --panel-bg: #0f1118;
+  --panel-sub: #171a24;
+  --board-bg: #0b0d13;
+  --center-bg: #090b10;
+  --border-subtle: rgba(255, 255, 255, 0.1);
 }
 
 [data-theme="light"] {
-  --background: #e8ecf5;
+  --background: #e6ebf5;
   --foreground: #171426;
-  --panel-bg: #f7f9fc;
-  --panel-sub: #ebeef7;
-  --board-bg: #dfe5f2;
+  --panel-bg: #f8faff;
+  --panel-sub: #ebeef8;
+  --board-bg: #dce3f2;
   --center-bg: #eef2fa;
   --border-subtle: rgba(30, 25, 60, 0.14);
 }
 
 [data-theme="emerald"] {
-  --background: #071715;
+  --background: #041914;
   --foreground: #ecfdf5;
-  --panel-bg: #0d2420;
-  --panel-sub: #13332d;
-  --board-bg: #0a1f1b;
-  --center-bg: #081916;
-  --border-subtle: rgba(110, 231, 183, 0.14);
+  --panel-bg: #0a2922;
+  --panel-sub: #113b31;
+  --board-bg: #07221c;
+  --center-bg: #061c17;
+  --border-subtle: rgba(110, 231, 183, 0.18);
 }
 
 [data-theme="midnight"] {
-  --background: #081121;
+  --background: #061226;
   --foreground: #eff6ff;
-  --panel-bg: #0f1c33;
-  --panel-sub: #162847;
-  --board-bg: #0c172b;
-  --center-bg: #091324;
-  --border-subtle: rgba(147, 197, 253, 0.14);
+  --panel-bg: #0d2040;
+  --panel-sub: #152e59;
+  --board-bg: #0a1a35;
+  --center-bg: #08152b;
+  --border-subtle: rgba(147, 197, 253, 0.18);
+}
+
+[data-theme="crimson"] {
+  --background: #1a070d;
+  --foreground: #fff1f2;
+  --panel-bg: #290d16;
+  --panel-sub: #3b1421;
+  --board-bg: #220a12;
+  --center-bg: #1c080f;
+  --border-subtle: rgba(251, 113, 133, 0.18);
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
+  --font-sans: var(--font-lato), "Lato", system-ui, -apple-system, sans-serif;
   --font-mono: var(--font-geist-mono);
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+  font-family: var(--font-lato), "Lato", system-ui, -apple-system, sans-serif;
 }
 
-/* Giao diện Sáng: tự chuyển chữ và khung phụ sang tông sáng dễ đọc, GIỮ NGUYÊN 100% màu các ô đất! */
+/* Áp dụng màu nền chủ đề đồng bộ cho MỌI giao diện (Tím, Tối, Sáng, Ngọc Lục Bảo, Đại Dương, Đỏ Nhung) — GIỮ NGUYÊN 100% màu các ô đất! */
+.theme-shell {
+  background-color: var(--background) !important;
+  color: var(--foreground);
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+.theme-panel {
+  background-color: var(--panel-bg) !important;
+  border-color: var(--border-subtle) !important;
+  transition: background-color 0.25s ease, border-color 0.25s ease, opacity 0.18s ease;
+}
+
+.theme-sub {
+  background-color: var(--panel-sub) !important;
+  border-color: var(--border-subtle) !important;
+  transition: background-color 0.25s ease, border-color 0.25s ease;
+}
+
+/* Riêng giao diện Sáng: chuyển chữ sáng sang chữ đậm để nổi bật rõ nét */
 [data-theme="light"] .theme-shell {
   color: #18142b;
 }
 [data-theme="light"] .theme-panel {
-  background-color: var(--panel-bg) !important;
-  border-color: rgba(30, 25, 60, 0.13) !important;
   color: #18142b;
-  box-shadow: 0 6px 24px rgba(20, 20, 50, 0.07);
-}
-[data-theme="light"] .theme-sub {
-  background-color: var(--panel-sub) !important;
-  border-color: rgba(30, 25, 60, 0.1) !important;
+  box-shadow: 0 6px 24px rgba(20, 20, 50, 0.08);
 }
 [data-theme="light"] .theme-panel .text-white {
   color: #171329 !important;
 }
+[data-theme="light"] .theme-panel .text-gray-200,
 [data-theme="light"] .theme-panel .text-gray-300,
 [data-theme="light"] .theme-panel .text-gray-400,
-[data-theme="light"] .theme-panel .text-\[\#9b8ec0\] {
+[data-theme="light"] .theme-panel .text-\[\#9b8ec0\],
+[data-theme="light"] .theme-panel .text-\[\#c4b8e3\] {
   color: #4b4669 !important;
+}
+[data-theme="light"] .theme-panel button.bg-\[\#7c4dff\],
+[data-theme="light"] .theme-panel button.bg-emerald-600,
+[data-theme="light"] .theme-panel button.bg-rose-600\/90,
+[data-theme="light"] .theme-panel button.bg-rose-700,
+[data-theme="light"] .theme-panel button.bg-amber-600,
+[data-theme="light"] .theme-panel button.bg-slate-700 {
+  color: #ffffff !important;
 }
 
 /* Thanh cuộn tối giản hiện đại */
@@ -118,19 +151,19 @@ body {
     transform: translate3d(0px, 0px, 0px) scale(1) rotateZ(0deg);
   }
   16% {
-    transform: translate3d(24px, -20px, 26px) scale(1.14) rotateZ(95deg);
+    transform: translate3d(22px, -18px, 24px) scale(1.12) rotateZ(95deg);
   }
   33% {
-    transform: translate3d(34px, 14px, 14px) scale(1.08) rotateZ(200deg);
+    transform: translate3d(30px, 12px, 14px) scale(1.06) rotateZ(200deg);
   }
   50% {
-    transform: translate3d(-12px, 22px, 28px) scale(1.16) rotateZ(310deg);
+    transform: translate3d(-12px, 20px, 26px) scale(1.14) rotateZ(310deg);
   }
   68% {
-    transform: translate3d(-22px, -16px, 16px) scale(1.1) rotateZ(430deg);
+    transform: translate3d(-20px, -14px, 16px) scale(1.08) rotateZ(430deg);
   }
   85% {
-    transform: translate3d(12px, -8px, 8px) scale(1.04) rotateZ(520deg);
+    transform: translate3d(10px, -8px, 8px) scale(1.03) rotateZ(520deg);
   }
   100% {
     transform: translate3d(0px, 0px, 0px) scale(1) rotateZ(540deg);
@@ -142,19 +175,19 @@ body {
     transform: translate3d(0px, 0px, 0px) scale(1) rotateZ(0deg);
   }
   16% {
-    transform: translate3d(-24px, 18px, 24px) scale(1.14) rotateZ(-105deg);
+    transform: translate3d(-22px, 16px, 22px) scale(1.12) rotateZ(-105deg);
   }
   33% {
-    transform: translate3d(-32px, -16px, 14px) scale(1.08) rotateZ(-215deg);
+    transform: translate3d(-28px, -14px, 14px) scale(1.06) rotateZ(-215deg);
   }
   50% {
-    transform: translate3d(14px, -22px, 28px) scale(1.16) rotateZ(-330deg);
+    transform: translate3d(14px, -20px, 26px) scale(1.14) rotateZ(-330deg);
   }
   68% {
-    transform: translate3d(22px, 16px, 16px) scale(1.1) rotateZ(-440deg);
+    transform: translate3d(20px, 14px, 16px) scale(1.08) rotateZ(-440deg);
   }
   85% {
-    transform: translate3d(-10px, 8px, 8px) scale(1.04) rotateZ(-515deg);
+    transform: translate3d(-10px, 8px, 8px) scale(1.03) rotateZ(-515deg);
   }
   100% {
     transform: translate3d(0px, 0px, 0px) scale(1) rotateZ(-540deg);
@@ -163,10 +196,10 @@ body {
 
 @keyframes porcelain-bowl-drop {
   0% {
-    transform: translateY(-48px) scale(1.24);
+    transform: translateY(-46px) scale(1.22);
     opacity: 0;
   }
-  70% {
+  72% {
     transform: translateY(2px) scale(0.99);
     opacity: 1;
   }
@@ -183,16 +216,16 @@ body {
   }
   65% {
     transform: translate(
-        calc(var(--bowl-x, 0px) + 52px),
-        calc(var(--bowl-y, 0px) + 118px)
+        calc(var(--bowl-x, 0px) + 54px),
+        calc(var(--bowl-y, 0px) + 120px)
       )
       scale(0.98);
     opacity: 0.92;
   }
   100% {
     transform: translate(
-        calc(var(--bowl-x, 0px) + 88px),
-        calc(var(--bowl-y, 0px) + 175px)
+        calc(var(--bowl-x, 0px) + 92px),
+        calc(var(--bowl-y, 0px) + 180px)
       )
       scale(0.92);
     opacity: 0;
@@ -207,6 +240,87 @@ body {
   100% {
     transform: scale(1.38);
     opacity: 0;
+  }
+}
+
+/* Hoạt ảnh +Tiền / -Tiền bay mượt ngay cạnh số tiền người chơi (chuẩn video mẫu) */
+@keyframes money-delta-gain {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.86);
+  }
+  16% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.06);
+  }
+  75% {
+    opacity: 1;
+    transform: translateY(-9px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-16px) scale(0.96);
+  }
+}
+
+@keyframes money-delta-loss {
+  0% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.86);
+  }
+  16% {
+    opacity: 1;
+    transform: translateY(2px) scale(1.06);
+  }
+  75% {
+    opacity: 1;
+    transform: translateY(8px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+}
+
+/* Hoạt ảnh dòng lịch sử mới trượt mượt từ trên xuống như video */
+@keyframes log-entry-smooth {
+  0% {
+    opacity: 0;
+    transform: translateY(-9px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Hoạt ảnh nháy màu sang trọng khi sở hữu ĐỦ BỘ ĐẤT CÙNG MÀU */
+@keyframes fullset-band-flash {
+  0%,
+  100% {
+    filter: brightness(1) saturate(1.05);
+  }
+  50% {
+    filter: brightness(1.34) saturate(1.35);
+  }
+}
+
+@keyframes fullset-celebrate-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -14px) scale(0.88);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, 0px) scale(1.03);
+  }
+  85% {
+    opacity: 1;
+    transform: translate(-50%, 0px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -8px) scale(0.96);
   }
 }
 
@@ -282,6 +396,26 @@ body {
 
 .animate-dish-golden-burst {
   animation: dish-golden-burst 0.85s ease-out forwards;
+}
+
+.animate-money-gain {
+  animation: money-delta-gain 1.95s cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
+}
+
+.animate-money-loss {
+  animation: money-delta-loss 1.95s cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
+}
+
+.animate-log-smooth {
+  animation: log-entry-smooth 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-fullset-flash {
+  animation: fullset-band-flash 1.65s ease-in-out infinite;
+}
+
+.animate-fullset-banner {
+  animation: fullset-celebrate-pop 4.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .animate-iso-grid {

@@ -2,7 +2,7 @@ import { GameMap, Tile } from "@/types/game";
 
 const M = 1_000_000; // 1 Triệu VNĐ
 
-// Kho ảnh địa danh & ô chức năng thật độ phân giải cao (Wikimedia Commons đã xác thực)
+// Kho ảnh địa danh thật độ phân giải cao (Wikimedia Commons đã xác thực)
 const TILE_IMAGES: Record<string, string> = {
   // ==================== VIỆT NAM ====================
   "Hà Giang":
@@ -109,56 +109,6 @@ const TILE_IMAGES: Record<string, string> = {
   "TP. HCM":
     "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/86/Ho_Chi_Minh_City%2C_City_Hall%2C_2020-01_CN-03.jpg/500px-Ho_Chi_Minh_City%2C_City_Hall%2C_2020-01_CN-03.jpg",
 
-  // ==================== SÂN BAY & HẠ TẦNG ====================
-  "SB Nội Bài":
-    "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9e/Domestic_Terminal_of_Noi_Bai_International_Airport_20231213.jpg/500px-Domestic_Terminal_of_Noi_Bai_International_Airport_20231213.jpg",
-  "SB Đà Nẵng":
-    "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/48/Da_Nang_International_Airport%2C_Vietnam.jpg/500px-Da_Nang_International_Airport%2C_Vietnam.jpg",
-  "SB Tân Sơn Nhất":
-    "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/28/Tan_Son_Nhat_ramp_%2808.2026%29.jpg/500px-Tan_Son_Nhat_ramp_%2808.2026%29.jpg",
-  "SB Phú Quốc":
-    "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e7/Phu_Quoc_International_Airport.JPG/500px-Phu_Quoc_International_Airport.JPG",
-  "SB Cam Ranh":
-    "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2f/Cam_Ranh_International_Terminal.jpg/500px-Cam_Ranh_International_Terminal.jpg",
-  "SB Cần Thơ":
-    "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9d/Can_Tho_Airport1.JPG/500px-Can_Tho_Airport1.JPG",
-  "SB Changi":
-    "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7d/All_haneda.jpg/500px-All_haneda.jpg",
-  "SB Heathrow":
-    "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0d/London_-_Heathrow_%28LHR_-_EGLL%29_AN1572653.jpg/500px-London_-_Heathrow_%28LHR_-_EGLL%29_AN1572653.jpg",
-  "SB Haneda":
-    "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7d/All_haneda.jpg/500px-All_haneda.jpg",
-  "SB JFK":
-    "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b9/JFK_Aerial_Nov_14_2018.jpg/500px-JFK_Aerial_Nov_14_2018.jpg",
-  "SB Toronto":
-    "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5c/Toronto_by_Sentinel-2_%28cropped%29.jpg/500px-Toronto_by_Sentinel-2_%28cropped%29.jpg",
-  "SB Munich":
-    "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c1/Munich_Airport_Aerial_View_T1_T2_MAC.jpg/500px-Munich_Airport_Aerial_View_T1_T2_MAC.jpg",
-  "SB Incheon":
-    "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/bc/%EC%9D%B8%EC%B2%9C%EA%B5%AD%EC%A0%9C%EA%B3%B5%ED%95%AD_%281472%29.jpeg/500px-%EC%9D%B8%EC%B2%9C%EA%B5%AD%EC%A0%9C%EA%B3%B5%ED%95%AD_%281472%29.jpeg",
-  "SB Dubai":
-    "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c1/Munich_Airport_Aerial_View_T1_T2_MAC.jpg/500px-Munich_Airport_Aerial_View_T1_T2_MAC.jpg",
-  "SB Charles de Gaulle":
-    "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0d/London_-_Heathrow_%28LHR_-_EGLL%29_AN1572653.jpg/500px-London_-_Heathrow_%28LHR_-_EGLL%29_AN1572653.jpg",
-  "SB Sydney":
-    "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2d/Sydney_Airport_%28Kingsford_Smith%29_-_aerial_view_%28cropped%29.jpg/500px-Sydney_Airport_%28Kingsford_Smith%29_-_aerial_view_%28cropped%29.jpg",
-  "Điện lực EVN":
-    "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/ThreeGorgesDam-China2009.jpg/500px-ThreeGorgesDam-China2009.jpg",
-  "Điện lực":
-    "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/ThreeGorgesDam-China2009.jpg/500px-ThreeGorgesDam-China2009.jpg",
-  "Cấp nước SAWACO":
-    "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a9/Dalecarlia_Water_Treatment_Plant.jpg/500px-Dalecarlia_Water_Treatment_Plant.jpg",
-  "Cấp nước":
-    "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a9/Dalecarlia_Water_Treatment_Plant.jpg/500px-Dalecarlia_Water_Treatment_Plant.jpg",
-  "Viễn thông Viettel":
-    "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e4/KVLY-TV_mast.jpg/500px-KVLY-TV_mast.jpg",
-  "Đường sắt Cao tốc":
-    "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/20/Series-N700A-F20.jpg/500px-Series-N700A-F20.jpg",
-  "Cảng Biển Quốc Tế":
-    "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1c/MAERSK_MC_KINNEY_M%C3%96LLER_%26_MARSEILLE_MAERSK_%2848694054418%29.jpg/500px-MAERSK_MC_KINNEY_M%C3%96LLER_%26_MARSEILLE_MAERSK_%2848694054418%29.jpg",
-  "Năng lượng Mặt trời":
-    "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/26/Electrical_and_Mechanical_Services_Department_Headquarters_Photovoltaics.jpg/500px-Electrical_and_Mechanical_Services_Department_Headquarters_Photovoltaics.jpg",
-
   // ==================== CHÂU Á & THẾ GIỚI ====================
   "Viêng Chăn":
     "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/49/Pha_That_Luang%2C_July_2023.jpg/500px-Pha_That_Luang%2C_July_2023.jpg",
@@ -224,12 +174,6 @@ const TILE_IMAGES: Record<string, string> = {
     "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/37/Oia_sunset_-_panoramio_%282%29.jpg/500px-Oia_sunset_-_panoramio_%282%29.jpg",
   Cairo:
     "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/db/Cairo_From_Tower_%28cropped%29.jpg/500px-Cairo_From_Tower_%28cropped%29.jpg",
-  Giza:
-    "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e7/Great_Pyramid_of_Giza_-_Pyramid_of_Khufu.jpg/500px-Great_Pyramid_of_Giza_-_Pyramid_of_Khufu.jpg",
-  Marrakech:
-    "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/07/Marrakech%2C_Morocco_%285421595453%29_%285%29.jpg/500px-Marrakech%2C_Morocco_%285421595453%29_%285%29.jpg",
-  "Cape Town":
-    "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/dc/Table_Mountain_DanieVDM.jpg/500px-Table_Mountain_DanieVDM.jpg",
   Lisbon:
     "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/65/Torre_Bel%C3%A9m_April_2009-4a.jpg/500px-Torre_Bel%C3%A9m_April_2009-4a.jpg",
   Madrid:
@@ -266,8 +210,6 @@ const TILE_IMAGES: Record<string, string> = {
     "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ad/The_Nyhavn_Canal_3.jpg/500px-The_Nyhavn_Canal_3.jpg",
   Reykjavik:
     "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8b/Hallgrimskirkja_mai_2026.jpg/500px-Hallgrimskirkja_mai_2026.jpg",
-  Moscow:
-    "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/18/Saint_Basil%27s_Cathedral_in_Moscow.jpg/500px-Saint_Basil%27s_Cathedral_in_Moscow.jpg",
   Berlin:
     "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a6/Brandenburger_Tor_abends.jpg/500px-Brandenburger_Tor_abends.jpg",
   Munich:
@@ -294,8 +236,6 @@ const TILE_IMAGES: Record<string, string> = {
     "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/67/London_Skyline_%28125508655%29.jpeg/500px-London_Skyline_%28125508655%29.jpeg",
   Sydney:
     "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e1/Sydney_Opera_House_2026.jpg/500px-Sydney_Opera_House_2026.jpg",
-  Auckland:
-    "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c9/Auckland_skyline_-_May_2024_%282%29.jpg/500px-Auckland_skyline_-_May_2024_%282%29.jpg",
   Ottawa:
     "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/22/Parliament-Ottawa.jpg/500px-Parliament-Ottawa.jpg",
   Quebec:
@@ -344,6 +284,64 @@ const TYPE_FALLBACK_IMAGES: Record<string, string> = {
     "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ed/Washington_DC_Metropolitan_Police_Department_Dodge_Charger_No._1605.jpg/500px-Washington_DC_Metropolitan_Police_Department_Dodge_Charger_No._1605.jpg",
 };
 
+// Bảng tiền thuê chuẩn Richup Việt hóa (Đơn vị: Triệu VNĐ) — MỖI MỨC GIÁ CÓ BỘ TIỀN THUÊ RIÊNG BIỆT!
+// Ví dụ chuẩn Hà Nội / San Francisco (36 Tr): Đất trống 3,5 Tr | 1 nhà 18 Tr | 2 nhà 55 Tr | 3 nhà 115 Tr | 4 nhà 135 Tr | Khách sạn 152,5 Tr
+const RICHUP_RENT_TR_BY_PRICE: Record<
+  number,
+  [number, number, number, number, number, number]
+> = {
+  6: [0.4, 2, 6, 18, 32, 45],
+  7: [0.5, 2.5, 7.5, 22, 36, 50],
+  8: [0.6, 3, 9, 25, 38, 52],
+  9: [0.7, 3.5, 10, 27, 40, 55],
+  10: [0.8, 4, 11, 30, 44, 60],
+  11: [0.9, 4.5, 12.5, 33, 48, 65], // Ninh Bình (11 Tr)
+  12: [1.0, 5, 14, 36, 52, 70],
+  13: [1.1, 5.5, 16, 42, 58, 75], // Phong Nha (13 Tr)
+  14: [1.2, 6, 18, 46, 63, 80],
+  15: [1.3, 6.5, 19, 49, 67, 85],
+  16: [1.4, 7, 20, 52, 72, 90],
+  17: [1.5, 7.5, 21.5, 56, 76, 94],
+  18: [1.6, 8, 23, 60, 80, 98],
+  19: [1.7, 8.5, 24.5, 64, 84, 102], // Nha Trang (19 Tr)
+  20: [1.8, 9, 26, 68, 88, 106],
+  21: [1.9, 9.5, 28, 72, 92, 110], // Cần Thơ (21 Tr)
+  22: [2.0, 10, 30, 75, 95, 114],
+  23: [2.1, 10.5, 32, 78, 98, 117],
+  24: [2.2, 11, 34, 82, 102, 120],
+  25: [2.3, 11.5, 36, 85, 105, 123],
+  26: [2.4, 12, 38, 88, 108, 126],
+  27: [2.5, 13, 40, 92, 112, 130], // Đồng Nai (27 Tr)
+  28: [2.6, 14, 42, 96, 116, 134],
+  29: [2.8, 15, 45, 100, 120, 138], // TP. Thủ Đức (29 Tr)
+  30: [3.0, 15.5, 47, 104, 124, 142],
+  31: [3.1, 16, 48.5, 106, 126, 144],
+  32: [3.2, 16.5, 50, 109, 129, 147],
+  33: [3.3, 17, 51.5, 111, 131, 149],
+  34: [3.35, 17.2, 52.5, 112.5, 132.5, 150.5],
+  35: [3.4, 17.5, 53.5, 114, 134, 151.5],
+  36: [3.5, 18, 55, 115, 135, 152.5], // Hà Nội / San Francisco (36 Tr)
+  37: [3.8, 18.5, 56, 120, 142, 162],
+  38: [4.1, 19, 57.5, 126, 150, 172],
+  39: [4.5, 19.5, 58.5, 133, 160, 185],
+  40: [5.0, 20, 60, 140, 170, 200], // TP. HCM / New York (40 Tr)
+};
+
+function computeDistinctRentVND(priceTr: number): number[] {
+  const exact = RICHUP_RENT_TR_BY_PRICE[priceTr];
+  if (exact) {
+    return exact.map((tr) => Math.round(tr * M));
+  }
+  const roundStep = (v: number) => Math.round(v * 10) / 10;
+  const r0 = roundStep(priceTr * 0.125);
+  const r1 = roundStep(priceTr * 0.52);
+  const r2 = roundStep(priceTr * 1.55);
+  const r3 = Math.round(priceTr * 3.45);
+  const r4 = Math.round(priceTr * 4.15);
+  const r5 = roundStep(priceTr * 4.85);
+  return [r0, r1, r2, r3, r4, r5].map((tr) => Math.round(tr * M));
+}
+
 type RawTile = Omit<Tile, "id">;
 
 function enrichTiles(tiles: Tile[]): Tile[] {
@@ -367,7 +365,6 @@ function prop(
   priceTr: number,
   houseTr: number
 ): Tile {
-  const base = Math.max(1, Math.round(priceTr * 0.12)) * M;
   return {
     id,
     name,
@@ -377,30 +374,45 @@ function prop(
     price: priceTr * M,
     houseCost: houseTr * M,
     image: TILE_IMAGES[name],
-    rent: [base, base * 5, base * 14, base * 30, base * 45, base * 60],
+    rent: computeDistinctRentVND(priceTr),
   };
 }
 
-// Helpers ngắn gọn để tự động phân chia đều 4 cạnh cho bản đồ 44 → 48 → 52 → 56 → 60 ô
 const p = (
   name: string,
   group: string,
   color: string,
   priceTr: number,
   houseTr: number
-): RawTile => {
-  const base = Math.max(1, Math.round(priceTr * 0.12)) * M;
-  return {
-    name,
-    type: "property",
-    group,
-    color,
-    price: priceTr * M,
-    houseCost: houseTr * M,
-    image: TILE_IMAGES[name],
-    rent: [base, base * 5, base * 14, base * 30, base * 45, base * 60],
-  };
-};
+): RawTile => ({
+  name,
+  type: "property",
+  group,
+  color,
+  price: priceTr * M,
+  houseCost: houseTr * M,
+  image: TILE_IMAGES[name],
+  rent: computeDistinctRentVND(priceTr),
+});
+
+// Helper tạo ô Quốc Gia với ảnh QUỐC KỲ sắc nét (dành riêng cho Map Siêu Đô Thị Toàn Cầu 60 Ô)
+const flagProp = (
+  countryName: string,
+  isoCode: string,
+  group: string,
+  color: string,
+  priceTr: number,
+  houseTr: number
+): RawTile => ({
+  name: countryName,
+  type: "property",
+  group,
+  color,
+  price: priceTr * M,
+  houseCost: houseTr * M,
+  image: `https://flagcdn.com/w320/${isoCode.toLowerCase()}.png`,
+  rent: computeDistinctRentVND(priceTr),
+});
 
 const air = (name: string, priceTr = 20): RawTile => ({
   name,
@@ -464,50 +476,50 @@ function buildSquareMap(
   return enrichTiles(allRaw.map((item, idx) => ({ ...item, id: idx })));
 }
 
-// ==================== 4 BẢN ĐỒ 40 Ô CỔ ĐIỂN ====================
+// ==================== 4 BẢN ĐỒ 40 Ô CỔ ĐIỂN (MỖI Ô ĐẤT MỘT MỨC GIÁ & TIỀN THUÊ RIÊNG BIỆT!) ====================
 
 const VIETNAM_TILES: Tile[] = enrichTiles([
   { id: 0, name: "BẮT ĐẦU", type: "start", icon: "⏩" },
   prop(1, "Hà Giang", "brown", "#92400e", 6, 5),
   { id: 2, name: "Khí Vận", type: "treasure", icon: "🧰" },
-  prop(3, "Sa Pa", "brown", "#92400e", 6, 5),
+  prop(3, "Sa Pa", "brown", "#92400e", 7, 5),
   { id: 4, name: "Thuế TNCN", type: "tax", taxPercent: 10, taxAmount: 20 * M, icon: "💸" },
   { id: 5, name: "SB Nội Bài", type: "airport", price: 20 * M, icon: "✈️" },
   prop(6, "Hạ Long", "lightblue", "#38bdf8", 10, 5),
   { id: 7, name: "Cơ Hội", type: "chance", icon: "❓" },
-  prop(8, "Ninh Bình", "lightblue", "#38bdf8", 10, 5),
+  prop(8, "Ninh Bình", "lightblue", "#38bdf8", 11, 5),
   prop(9, "Hải Phòng", "lightblue", "#38bdf8", 12, 5),
 
   { id: 10, name: "NHÀ TÙ", type: "prison", icon: "⛓️" },
-  prop(11, "Phong Nha", "pink", "#ec4899", 14, 10),
+  prop(11, "Phong Nha", "pink", "#ec4899", 13, 10),
   { id: 12, name: "Điện lực EVN", type: "utility", price: 15 * M, icon: "⚡" },
   prop(13, "Huế", "pink", "#ec4899", 14, 10),
   prop(14, "Hội An", "pink", "#ec4899", 16, 10),
   { id: 15, name: "SB Đà Nẵng", type: "airport", price: 20 * M, icon: "✈️" },
   prop(16, "Quy Nhơn", "orange", "#f97316", 18, 10),
   { id: 17, name: "Khí Vận", type: "treasure", icon: "🧰" },
-  prop(18, "Nha Trang", "orange", "#f97316", 18, 10),
+  prop(18, "Nha Trang", "orange", "#f97316", 19, 10),
   prop(19, "Đà Lạt", "orange", "#f97316", 20, 10),
 
   { id: 20, name: "NGHỈ DƯỠNG", type: "vacation", icon: "🏝️" },
-  prop(21, "Cần Thơ", "red", "#ef4444", 22, 15),
+  prop(21, "Cần Thơ", "red", "#ef4444", 21, 15),
   { id: 22, name: "Cơ Hội", type: "chance", icon: "❓" },
   prop(23, "Vũng Tàu", "red", "#ef4444", 22, 15),
   prop(24, "Phú Quốc", "red", "#ef4444", 24, 15),
   { id: 25, name: "SB Tân Sơn Nhất", type: "airport", price: 20 * M, icon: "✈️" },
   prop(26, "Bình Dương", "yellow", "#eab308", 26, 15),
-  prop(27, "Đồng Nai", "yellow", "#eab308", 26, 15),
+  prop(27, "Đồng Nai", "yellow", "#eab308", 27, 15),
   { id: 28, name: "Cấp nước SAWACO", type: "utility", price: 15 * M, icon: "💧" },
   prop(29, "Đà Nẵng", "yellow", "#eab308", 28, 15),
 
   { id: 30, name: "VÀO TÙ", type: "go_to_prison", icon: "🚓" },
-  prop(31, "TP. Thủ Đức", "green", "#22c55e", 30, 20),
+  prop(31, "TP. Thủ Đức", "green", "#22c55e", 29, 20),
   prop(32, "Quận 7", "green", "#22c55e", 30, 20),
   { id: 33, name: "Khí Vận", type: "treasure", icon: "🧰" },
   prop(34, "Hồ Tây", "green", "#22c55e", 32, 20),
   { id: 35, name: "SB Phú Quốc", type: "airport", price: 20 * M, icon: "✈️" },
   { id: 36, name: "Cơ Hội", type: "chance", icon: "❓" },
-  prop(37, "Hà Nội", "blue", "#6366f1", 35, 20),
+  prop(37, "Hà Nội", "blue", "#6366f1", 36, 20),
   { id: 38, name: "Thuế Xa Xỉ", type: "tax", taxAmount: 10 * M, icon: "💎" },
   prop(39, "TP. HCM", "blue", "#6366f1", 40, 20),
 ]);
@@ -522,7 +534,7 @@ const LUCKY_WHEEL_TILES: Tile[] = enrichTiles([
   prop(6, "Huế", "pink", "#ec4899", 14, 10),
   prop(7, "Hội An", "pink", "#ec4899", 16, 10),
   prop(8, "Đà Lạt", "orange", "#f97316", 18, 10),
-  prop(9, "Nha Trang", "orange", "#f97316", 20, 10),
+  prop(9, "Nha Trang", "orange", "#f97316", 19, 10),
 
   { id: 10, name: "NHÀ TÙ", type: "prison", icon: "⛓️" },
   { id: 11, name: "Khí Vận", type: "treasure", icon: "🧰" },
@@ -536,14 +548,14 @@ const LUCKY_WHEEL_TILES: Tile[] = enrichTiles([
   { id: 19, name: "Cơ Hội", type: "chance", icon: "❓" },
 
   { id: 20, name: "NGHỈ DƯỠNG", type: "vacation", icon: "🏝️" },
-  prop(21, "Cần Thơ", "red", "#ef4444", 22, 15),
+  prop(21, "Cần Thơ", "red", "#ef4444", 21, 15),
   prop(22, "Phú Quốc", "red", "#ef4444", 24, 15),
   prop(23, "Vũng Tàu", "yellow", "#eab308", 26, 15),
   prop(24, "Đà Nẵng", "yellow", "#eab308", 28, 15),
   { id: 25, name: "SB Tân Sơn Nhất", type: "airport", price: 20 * M, icon: "✈️" },
-  prop(26, "Bình Dương", "green", "#22c55e", 30, 20),
-  prop(27, "TP. Thủ Đức", "green", "#22c55e", 32, 20),
-  prop(28, "Hà Nội", "blue", "#6366f1", 35, 20),
+  prop(26, "TP. Thủ Đức", "green", "#22c55e", 29, 20),
+  prop(27, "Hồ Tây", "green", "#22c55e", 32, 20),
+  prop(28, "Hà Nội", "blue", "#6366f1", 36, 20),
   prop(29, "TP. HCM", "blue", "#6366f1", 40, 20),
 
   { id: 30, name: "VÀO TÙ", type: "go_to_prison", icon: "🚓" },
@@ -562,97 +574,97 @@ const CLASSIC_WORLD_TILES: Tile[] = enrichTiles([
   { id: 0, name: "BẮT ĐẦU", type: "start", icon: "⏩" },
   prop(1, "Bangkok", "brown", "#92400e", 6, 5),
   { id: 2, name: "Khí Vận", type: "treasure", icon: "🧰" },
-  prop(3, "Manila", "brown", "#92400e", 6, 5),
+  prop(3, "Manila", "brown", "#92400e", 7, 5),
   { id: 4, name: "Thuế TNCN", type: "tax", taxPercent: 10, taxAmount: 20 * M, icon: "💸" },
   { id: 5, name: "SB Changi", type: "airport", price: 20 * M, icon: "✈️" },
   prop(6, "Istanbul", "lightblue", "#38bdf8", 10, 5),
   { id: 7, name: "Cơ Hội", type: "chance", icon: "❓" },
-  prop(8, "Athens", "lightblue", "#38bdf8", 10, 5),
+  prop(8, "Athens", "lightblue", "#38bdf8", 11, 5),
   prop(9, "Cairo", "lightblue", "#38bdf8", 12, 5),
 
   { id: 10, name: "NHÀ TÙ", type: "prison", icon: "⛓️" },
-  prop(11, "Milan", "pink", "#ec4899", 14, 10),
+  prop(11, "Venice", "pink", "#ec4899", 13, 10),
   { id: 12, name: "Điện lực", type: "utility", price: 15 * M, icon: "⚡" },
-  prop(13, "Rome", "pink", "#ec4899", 14, 10),
-  prop(14, "Madrid", "pink", "#ec4899", 16, 10),
+  prop(13, "Milan", "pink", "#ec4899", 14, 10),
+  prop(14, "Rome", "pink", "#ec4899", 16, 10),
   { id: 15, name: "SB Heathrow", type: "airport", price: 20 * M, icon: "✈️" },
-  prop(16, "Berlin", "orange", "#f97316", 18, 10),
+  prop(16, "Frankfurt", "orange", "#f97316", 18, 10),
   { id: 17, name: "Khí Vận", type: "treasure", icon: "🧰" },
-  prop(18, "Munich", "orange", "#f97316", 18, 10),
-  prop(19, "Paris", "orange", "#f97316", 20, 10),
+  prop(18, "Munich", "orange", "#f97316", 19, 10),
+  prop(19, "Berlin", "orange", "#f97316", 20, 10),
 
   { id: 20, name: "NGHỈ DƯỠNG", type: "vacation", icon: "🏝️" },
-  prop(21, "Seoul", "red", "#ef4444", 22, 15),
+  prop(21, "Thâm Quyến", "red", "#ef4444", 21, 15),
   { id: 22, name: "Cơ Hội", type: "chance", icon: "❓" },
-  prop(23, "Thượng Hải", "red", "#ef4444", 22, 15),
-  prop(24, "Tokyo", "red", "#ef4444", 24, 15),
+  prop(23, "Bắc Kinh", "red", "#ef4444", 22, 15),
+  prop(24, "Thượng Hải", "red", "#ef4444", 24, 15),
   { id: 25, name: "SB Haneda", type: "airport", price: 20 * M, icon: "✈️" },
   prop(26, "Sydney", "yellow", "#eab308", 26, 15),
-  prop(27, "Toronto", "yellow", "#eab308", 26, 15),
+  prop(27, "Toronto", "yellow", "#eab308", 27, 15),
   { id: 28, name: "Cấp nước", type: "utility", price: 15 * M, icon: "💧" },
-  prop(29, "Singapore", "yellow", "#eab308", 28, 15),
+  prop(29, "Paris", "yellow", "#eab308", 28, 15),
 
   { id: 30, name: "VÀO TÙ", type: "go_to_prison", icon: "🚓" },
-  prop(31, "London", "green", "#22c55e", 30, 20),
-  prop(32, "Zurich", "green", "#22c55e", 30, 20),
+  prop(31, "Liverpool", "green", "#22c55e", 29, 20),
+  prop(32, "Manchester", "green", "#22c55e", 30, 20),
   { id: 33, name: "Khí Vận", type: "treasure", icon: "🧰" },
-  prop(34, "Dubai", "green", "#22c55e", 32, 20),
+  prop(34, "London", "green", "#22c55e", 32, 20),
   { id: 35, name: "SB JFK", type: "airport", price: 20 * M, icon: "✈️" },
   { id: 36, name: "Cơ Hội", type: "chance", icon: "❓" },
-  prop(37, "San Francisco", "blue", "#6366f1", 35, 20),
+  prop(37, "San Francisco", "blue", "#6366f1", 36, 20),
   { id: 38, name: "Thuế Xa Xỉ", type: "tax", taxAmount: 10 * M, icon: "💎" },
   prop(39, "New York", "blue", "#6366f1", 40, 20),
 ]);
 
 const DEATH_VALLEY_TILES: Tile[] = enrichTiles([
   { id: 0, name: "BẮT ĐẦU", type: "start", icon: "⏩" },
-  prop(1, "Ottawa", "red", "#ef4444", 8, 5),
+  prop(1, "Ottawa", "red", "#ef4444", 7, 5),
   { id: 2, name: "Khí Vận", type: "treasure", icon: "🧰" },
   prop(3, "Quebec", "red", "#ef4444", 8, 5),
   { id: 4, name: "Thuế Nặng", type: "tax", taxAmount: 25 * M, icon: "💀" },
   { id: 5, name: "SB Toronto", type: "airport", price: 20 * M, icon: "✈️" },
-  prop(6, "Montreal", "red", "#ef4444", 12, 10),
+  prop(6, "Montreal", "red", "#ef4444", 10, 10),
   { id: 7, name: "Cơ Hội", type: "chance", icon: "❓" },
   prop(8, "Vancouver", "red", "#ef4444", 12, 10),
   prop(9, "Toronto", "red", "#ef4444", 14, 10),
 
   { id: 10, name: "NHÀ TÙ", type: "prison", icon: "⛓️" },
-  prop(11, "Wolfsburg", "orange", "#f97316", 16, 10),
+  prop(11, "Wolfsburg", "orange", "#f97316", 15, 10),
   { id: 12, name: "Điện lực", type: "utility", price: 15 * M, icon: "⚡" },
   prop(13, "Cologne", "orange", "#f97316", 16, 10),
   prop(14, "Hamburg", "orange", "#f97316", 18, 10),
   { id: 15, name: "SB Munich", type: "airport", price: 20 * M, icon: "✈️" },
-  prop(16, "Frankfurt", "orange", "#f97316", 20, 15),
+  prop(16, "Frankfurt", "orange", "#f97316", 19, 15),
   { id: 17, name: "Khí Vận", type: "treasure", icon: "🧰" },
-  prop(18, "Munich", "orange", "#f97316", 20, 15),
+  prop(18, "Munich", "orange", "#f97316", 21, 15),
   prop(19, "Berlin", "orange", "#f97316", 22, 15),
 
   { id: 20, name: "NGHỈ DƯỠNG", type: "vacation", icon: "🏝️" },
   prop(21, "Glasgow", "green", "#22c55e", 24, 15),
   { id: 22, name: "Cơ Hội", type: "chance", icon: "❓" },
-  prop(23, "Cambridge", "green", "#22c55e", 24, 15),
-  prop(24, "Liverpool", "green", "#22c55e", 26, 15),
+  prop(23, "Cambridge", "green", "#22c55e", 25, 15),
+  prop(24, "Liverpool", "green", "#22c55e", 27, 15),
   { id: 25, name: "SB Heathrow", type: "airport", price: 20 * M, icon: "✈️" },
   prop(26, "Birmingham", "green", "#22c55e", 28, 20),
-  prop(27, "Manchester", "green", "#22c55e", 28, 20),
+  prop(27, "Manchester", "green", "#22c55e", 29, 20),
   { id: 28, name: "Cấp nước", type: "utility", price: 15 * M, icon: "💧" },
-  prop(29, "London", "green", "#22c55e", 30, 20),
+  prop(29, "London", "green", "#22c55e", 31, 20),
 
   { id: 30, name: "VÀO TÙ", type: "go_to_prison", icon: "🚓" },
-  prop(31, "Boston", "blue", "#6366f1", 32, 20),
-  prop(32, "Seattle", "blue", "#6366f1", 32, 20),
+  prop(31, "Boston", "blue", "#6366f1", 33, 20),
+  prop(32, "Seattle", "blue", "#6366f1", 35, 20),
   { id: 33, name: "Khí Vận", type: "treasure", icon: "🧰" },
-  prop(34, "Chicago", "blue", "#6366f1", 34, 20),
+  prop(34, "Chicago", "blue", "#6366f1", 37, 20),
   { id: 35, name: "SB JFK", type: "airport", price: 20 * M, icon: "✈️" },
   { id: 36, name: "Cơ Hội", type: "chance", icon: "❓" },
-  prop(37, "San Francisco", "blue", "#6366f1", 38, 25),
+  prop(37, "San Francisco", "blue", "#6366f1", 40, 25),
   { id: 38, name: "Thuế Tử Thần", type: "tax", taxAmount: 30 * M, icon: "🔥" },
   prop(39, "New York", "blue", "#6366f1", 45, 25),
 ]);
 
-// ==================== 5 BẢN ĐỒ MỚI TĂNG DẦN SỐ Ô & ĐỊA DANH (44 → 48 → 52 → 56 → 60 Ô) ====================
+// ==================== 5 BẢN ĐỒ MỞ RỘNG (44 → 48 → 52 → 56 → 60 Ô) ====================
 
-// MAP MỚI 1: ĐẠI VIỆT MỞ RỘNG — 44 Ô (10 ô giữa mỗi cạnh → 27 đất + 4 sân bay + 2 công ty = 33 BĐS)
+// MAP MỚI 1: ĐẠI VIỆT MỞ RỘNG — 44 Ô
 const VIETNAM_44_TILES: Tile[] = buildSquareMap(
   [
     p("Hà Giang", "brown", "#92400e", 6, 5),
@@ -663,48 +675,48 @@ const VIETNAM_44_TILES: Tile[] = buildSquareMap(
     air("SB Nội Bài"),
     p("Sa Pa", "lightblue", "#38bdf8", 10, 6),
     chance(),
-    p("Hạ Long", "lightblue", "#38bdf8", 11, 6),
-    p("Ninh Bình", "lightblue", "#38bdf8", 12, 6),
+    p("Ninh Bình", "lightblue", "#38bdf8", 11, 6),
+    p("Hạ Long", "lightblue", "#38bdf8", 12, 6),
   ],
   [
-    p("Cát Bà", "teal", "#14b8a6", 13, 8),
+    p("Phong Nha", "teal", "#14b8a6", 13, 8),
     util("Điện lực EVN", "⚡"),
     p("Yên Tử", "teal", "#14b8a6", 14, 8),
     p("Hải Phòng", "teal", "#14b8a6", 15, 8),
     air("SB Đà Nẵng"),
-    p("Phong Nha", "pink", "#ec4899", 16, 10),
+    p("Cát Bà", "pink", "#ec4899", 16, 10),
     chest(),
     p("Huế", "pink", "#ec4899", 17, 10),
     p("Hội An", "pink", "#ec4899", 18, 10),
-    p("Lý Sơn", "orange", "#f97316", 19, 12),
+    p("Nha Trang", "orange", "#f97316", 19, 12),
   ],
   [
     p("Quy Nhơn", "orange", "#f97316", 20, 12),
-    p("Nha Trang", "orange", "#f97316", 21, 12),
+    p("Cần Thơ", "orange", "#f97316", 21, 12),
     chance(),
     p("Mũi Né", "red", "#ef4444", 23, 14),
     p("Đà Lạt", "red", "#ef4444", 24, 14),
     air("SB Tân Sơn Nhất"),
-    p("Cần Thơ", "red", "#ef4444", 25, 14),
+    p("Vũng Tàu", "red", "#ef4444", 25, 14),
     util("Cấp nước SAWACO", "💧"),
-    p("Vũng Tàu", "yellow", "#eab308", 27, 16),
+    p("Đồng Nai", "yellow", "#eab308", 27, 16),
     p("Côn Đảo", "yellow", "#eab308", 28, 16),
   ],
   [
-    p("Phú Quốc", "yellow", "#eab308", 29, 16),
-    p("Đà Nẵng", "green", "#22c55e", 31, 18),
+    p("TP. Thủ Đức", "yellow", "#eab308", 29, 16),
+    p("Phú Quốc", "green", "#22c55e", 31, 18),
     chest(),
-    p("TP. Thủ Đức", "green", "#22c55e", 32, 18),
+    p("Đà Nẵng", "green", "#22c55e", 32, 18),
     p("Quận 7", "green", "#22c55e", 34, 18),
     air("SB Phú Quốc"),
     chance(),
-    p("Hồ Tây", "blue", "#6366f1", 36, 20),
+    p("Hà Nội", "blue", "#6366f1", 36, 20),
     tax("Thuế Xa Xỉ", 15, "💎"),
     p("TP. HCM", "blue", "#6366f1", 42, 22),
   ]
 );
 
-// MAP MỚI 2: ĐẾ CHẾ CHÂU Á — 48 Ô (11 ô giữa mỗi cạnh → 31 đất + 4 sân bay + 3 công ty = 38 BĐS)
+// MAP MỚI 2: ĐẾ CHẾ CHÂU Á — 48 Ô
 const ASIA_48_TILES: Tile[] = buildSquareMap(
   [
     p("Viêng Chăn", "brown", "#92400e", 6, 5),
@@ -713,8 +725,8 @@ const ASIA_48_TILES: Tile[] = buildSquareMap(
     p("Manila", "brown", "#92400e", 8, 5),
     tax("Thuế TNCN", 18, "💸", 10),
     air("SB Nội Bài"),
-    p("Hà Nội", "lightblue", "#38bdf8", 11, 7),
-    p("Đà Nẵng", "lightblue", "#38bdf8", 12, 7),
+    p("Đà Nẵng", "lightblue", "#38bdf8", 11, 7),
+    p("Hà Nội", "lightblue", "#38bdf8", 12, 7),
     chance(),
     p("TP. HCM", "lightblue", "#38bdf8", 13, 7),
     p("Chiang Mai", "teal", "#14b8a6", 14, 8),
@@ -760,7 +772,7 @@ const ASIA_48_TILES: Tile[] = buildSquareMap(
   ]
 );
 
-// MAP MỚI 3: LIÊN MINH ÂU – MỸ — 52 Ô (12 ô giữa mỗi cạnh → 35 đất + 4 sân bay + 3 công ty = 42 BĐS)
+// MAP MỚI 3: LIÊN MINH ÂU – MỸ — 52 Ô
 const EURO_AMERICA_52_TILES: Tile[] = buildSquareMap(
   [
     p("Athens", "brown", "#92400e", 7, 5),
@@ -820,7 +832,7 @@ const EURO_AMERICA_52_TILES: Tile[] = buildSquareMap(
   ]
 );
 
-// MAP MỚI 4: XUYÊN VIỆT SIÊU CẤP — 56 Ô (13 ô giữa mỗi cạnh → 39 đất + 5 sân bay + 3 công ty = 47 BĐS)
+// MAP MỚI 4: XUYÊN VIỆT SIÊU CẤP — 56 Ô
 const VIETNAM_56_TILES: Tile[] = buildSquareMap(
   [
     p("Điện Biên", "brown", "#92400e", 6, 5),
@@ -830,10 +842,10 @@ const VIETNAM_56_TILES: Tile[] = buildSquareMap(
     p("Lạng Sơn", "lightblue", "#38bdf8", 9, 6),
     p("Sa Pa", "lightblue", "#38bdf8", 10, 6),
     air("SB Nội Bài"),
-    p("Mộc Châu", "lightblue", "#38bdf8", 11, 6),
+    p("Ninh Bình", "lightblue", "#38bdf8", 11, 6),
     tax("Thuế TNCN", 18),
     p("Tam Đảo", "teal", "#14b8a6", 12, 8),
-    p("Bắc Ninh", "teal", "#14b8a6", 13, 8),
+    p("Phong Nha", "teal", "#14b8a6", 13, 8),
     chance(),
     p("Yên Tử", "teal", "#14b8a6", 14, 8),
   ],
@@ -842,12 +854,12 @@ const VIETNAM_56_TILES: Tile[] = buildSquareMap(
     p("Cát Bà", "pink", "#ec4899", 16, 9),
     p("Hải Phòng", "pink", "#ec4899", 17, 9),
     util("Điện lực EVN", "⚡"),
-    p("Ninh Bình", "orange", "#f97316", 18, 10),
-    p("Sầm Sơn", "orange", "#f97316", 19, 10),
+    p("Sầm Sơn", "orange", "#f97316", 18, 10),
+    p("Nha Trang", "orange", "#f97316", 19, 10),
     air("SB Đà Nẵng"),
     p("Nghệ An", "orange", "#f97316", 20, 10),
     chest(),
-    p("Phong Nha", "amber", "#d97706", 21, 12),
+    p("Cần Thơ", "amber", "#d97706", 21, 12),
     p("Quảng Trị", "amber", "#d97706", 22, 12),
     p("Huế", "amber", "#d97706", 23, 12),
     p("Hội An", "red", "#ef4444", 24, 14),
@@ -856,10 +868,10 @@ const VIETNAM_56_TILES: Tile[] = buildSquareMap(
     p("Lý Sơn", "red", "#ef4444", 25, 14),
     p("Quy Nhơn", "red", "#ef4444", 26, 14),
     chance(),
-    p("Tuy Hòa", "rose", "#f43f5e", 27, 15),
-    p("Nha Trang", "rose", "#f43f5e", 28, 15),
+    p("Đồng Nai", "rose", "#f43f5e", 27, 15),
+    p("Tuy Hòa", "rose", "#f43f5e", 28, 15),
     air("SB Cam Ranh", 22),
-    p("Cam Ranh", "rose", "#f43f5e", 29, 15),
+    p("TP. Thủ Đức", "rose", "#f43f5e", 29, 15),
     p("Phan Rang", "yellow", "#eab308", 30, 16),
     p("Mũi Né", "yellow", "#eab308", 31, 16),
     util("Cấp nước SAWACO", "💧"),
@@ -869,86 +881,86 @@ const VIETNAM_56_TILES: Tile[] = buildSquareMap(
   ],
   [
     p("Bảo Lộc", "green", "#22c55e", 35, 20),
-    p("Đà Lạt", "green", "#22c55e", 36, 20),
+    p("Hà Nội", "green", "#22c55e", 36, 20),
     p("Tây Ninh", "green", "#22c55e", 37, 20),
     air("SB Cần Thơ", 22),
     p("Mỹ Tho", "cyan", "#06b6d4", 38, 20),
     p("Bến Tre", "cyan", "#06b6d4", 39, 20),
-    p("Cần Thơ", "cyan", "#06b6d4", 40, 20),
+    p("Đà Lạt", "cyan", "#06b6d4", 40, 20),
     chest(),
-    p("Cà Mau", "purple", "#a855f7", 41, 22),
-    p("Côn Đảo", "purple", "#a855f7", 43, 22),
-    p("Phú Quốc", "purple", "#a855f7", 45, 22),
-    p("Hà Nội", "blue", "#6366f1", 48, 25),
-    p("TP. HCM", "blue", "#6366f1", 52, 25),
+    p("Cà Mau", "purple", "#a855f7", 42, 22),
+    p("Côn Đảo", "purple", "#a855f7", 45, 22),
+    p("Phú Quốc", "purple", "#a855f7", 48, 22),
+    p("Đà Nẵng", "blue", "#6366f1", 50, 25),
+    p("TP. HCM", "blue", "#6366f1", 54, 25),
   ]
 );
 
-// MAP MỚI 5: SIÊU ĐÔ THỊ TOÀN CẦU — 60 Ô CỰC ĐẠI (14 ô giữa mỗi cạnh → 44 đất + 6 sân bay + 4 công ty = 54 BĐS!)
+// MAP MỚI 5: SIÊU ĐÔ THỊ TOÀN CẦU — 60 Ô QUỐC KỲ 44 QUỐC GIA THẾ GIỚI!
 const WORLD_EMPIRE_60_TILES: Tile[] = buildSquareMap(
   [
-    p("Giza", "brown", "#92400e", 6, 5),
-    p("Marrakech", "brown", "#92400e", 7, 5),
-    p("Cape Town", "brown", "#92400e", 8, 5),
+    flagProp("Ai Cập", "eg", "brown", "#92400e", 6, 5),
+    flagProp("Ma-rốc", "ma", "brown", "#92400e", 7, 5),
+    flagProp("Nam Phi", "za", "brown", "#92400e", 8, 5),
     chest(),
-    p("Viêng Chăn", "lightblue", "#38bdf8", 9, 6),
-    p("Bangkok", "lightblue", "#38bdf8", 10, 6),
+    flagProp("Lào", "la", "lightblue", "#38bdf8", 9, 6),
+    flagProp("Campuchia", "kh", "lightblue", "#38bdf8", 10, 6),
     air("SB Nội Bài", 22),
-    p("Hà Nội", "lightblue", "#38bdf8", 12, 7),
-    p("TP. HCM", "teal", "#14b8a6", 13, 8),
-    p("Kuala Lumpur", "teal", "#14b8a6", 14, 8),
+    flagProp("Thái Lan", "th", "lightblue", "#38bdf8", 11, 6),
+    flagProp("Malaysia", "my", "teal", "#14b8a6", 12, 8),
+    flagProp("Indonesia", "id", "teal", "#14b8a6", 13, 8),
     util("Điện lực", "⚡", 18),
-    p("Bali", "teal", "#14b8a6", 15, 8),
+    flagProp("Philippines", "ph", "teal", "#14b8a6", 14, 8),
     chance(),
-    p("Mumbai", "pink", "#ec4899", 16, 10),
+    flagProp("Ấn Độ", "in", "pink", "#ec4899", 15, 10),
   ],
   [
-    p("New Delhi", "pink", "#ec4899", 17, 10),
-    p("Istanbul", "pink", "#ec4899", 18, 10),
+    flagProp("Thổ Nhĩ Kỳ", "tr", "pink", "#ec4899", 16, 10),
+    flagProp("Hy Lạp", "gr", "pink", "#ec4899", 17, 10),
     air("SB Changi", 22),
-    p("Athens", "orange", "#f97316", 19, 11),
-    p("Santorini", "orange", "#f97316", 20, 11),
-    p("Rome", "orange", "#f97316", 21, 11),
+    flagProp("Bồ Đào Nha", "pt", "orange", "#f97316", 18, 11),
+    flagProp("Tây Ban Nha", "es", "orange", "#f97316", 19, 11),
+    flagProp("Ý", "it", "orange", "#f97316", 20, 11),
     chest(),
-    p("Venice", "amber", "#d97706", 22, 12),
-    p("Barcelona", "amber", "#d97706", 23, 12),
-    p("Madrid", "amber", "#d97706", 24, 12),
+    flagProp("Áo", "at", "amber", "#d97706", 21, 12),
+    flagProp("Séc", "cz", "amber", "#d97706", 22, 12),
+    flagProp("Hungary", "hu", "amber", "#d97706", 23, 12),
     util("Đường sắt Cao tốc", "🚄", 18),
     air("SB Charles de Gaulle", 24),
-    p("Vienna", "red", "#ef4444", 25, 14),
-    p("Prague", "red", "#ef4444", 26, 14),
+    flagProp("Ba Lan", "pl", "red", "#ef4444", 24, 14),
+    flagProp("Rumani", "ro", "red", "#ef4444", 25, 14),
   ],
   [
-    p("Budapest", "red", "#ef4444", 27, 14),
-    p("Amsterdam", "rose", "#f43f5e", 28, 15),
-    p("Berlin", "rose", "#f43f5e", 29, 15),
+    flagProp("Đan Mạch", "dk", "red", "#ef4444", 26, 14),
+    flagProp("Thụy Điển", "se", "rose", "#f43f5e", 27, 15),
+    flagProp("Na Uy", "no", "rose", "#f43f5e", 28, 15),
     chance(),
-    p("Stockholm", "rose", "#f43f5e", 30, 15),
-    p("Moscow", "yellow", "#eab308", 31, 16),
+    flagProp("Phần Lan", "fi", "rose", "#f43f5e", 29, 15),
+    flagProp("Bỉ", "be", "yellow", "#eab308", 30, 16),
     air("SB Heathrow", 24),
-    p("Paris", "yellow", "#eab308", 32, 16),
-    p("Monaco", "yellow", "#eab308", 34, 16),
+    flagProp("Hà Lan", "nl", "yellow", "#eab308", 31, 16),
+    flagProp("Đức", "de", "yellow", "#eab308", 32, 16),
     util("Cảng Biển Quốc Tế", "🚢", 20),
-    p("Zurich", "lime", "#84cc16", 35, 18),
-    p("London", "lime", "#84cc16", 36, 18),
+    flagProp("Pháp", "fr", "lime", "#84cc16", 33, 18),
+    flagProp("Thụy Sĩ", "ch", "lime", "#84cc16", 34, 18),
     air("SB Incheon", 25),
-    p("Đài Bắc", "lime", "#84cc16", 37, 18),
+    flagProp("Anh Quốc", "gb", "lime", "#84cc16", 36, 18),
   ],
   [
-    p("Hồng Kông", "green", "#22c55e", 38, 20),
-    p("Thượng Hải", "green", "#22c55e", 39, 20),
-    p("Bắc Kinh", "green", "#22c55e", 40, 20),
+    flagProp("Mexico", "mx", "green", "#22c55e", 37, 20),
+    flagProp("Brazil", "br", "green", "#22c55e", 38, 20),
+    flagProp("Argentina", "ar", "green", "#22c55e", 39, 20),
     chest(),
-    p("Seoul", "cyan", "#06b6d4", 41, 21),
-    p("Kyoto", "cyan", "#06b6d4", 42, 21),
-    p("Tokyo", "cyan", "#06b6d4", 44, 21),
+    flagProp("New Zealand", "nz", "cyan", "#06b6d4", 40, 21),
+    flagProp("Úc", "au", "cyan", "#06b6d4", 42, 21),
+    flagProp("Canada", "ca", "cyan", "#06b6d4", 44, 21),
     util("Năng lượng Mặt trời", "☀️", 20),
-    p("Sydney", "purple", "#a855f7", 45, 22),
-    p("Singapore", "purple", "#a855f7", 46, 22),
-    p("Dubai", "purple", "#a855f7", 48, 22),
+    flagProp("UAE", "ae", "purple", "#a855f7", 46, 22),
+    flagProp("Singapore", "sg", "purple", "#a855f7", 48, 22),
+    flagProp("Hàn Quốc", "kr", "purple", "#a855f7", 50, 22),
     air("SB JFK", 25),
-    p("San Francisco", "blue", "#6366f1", 52, 28),
-    p("New York", "blue", "#6366f1", 56, 28),
+    flagProp("Nhật Bản", "jp", "blue", "#6366f1", 53, 28),
+    flagProp("Việt Nam", "vn", "blue", "#6366f1", 56, 28),
   ]
 );
 
@@ -956,14 +968,14 @@ export const MAPS: GameMap[] = [
   {
     id: "vietnam",
     name: "Việt Nam Du Ký (40 Ô)",
-    description: "Bản đồ 40 ô chuẩn cổ điển xuyên Việt từ Hà Giang đến TP.HCM.",
+    description: "Bản đồ 40 ô chuẩn xuyên Việt từ Hà Giang đến Hà Nội & TP.HCM.",
     badge: "40 Ô • Mặc định",
     tiles: VIETNAM_TILES,
   },
   {
     id: "vietnam-44",
     name: "Đại Việt Mở Rộng (44 Ô)",
-    description: "Tăng lên 44 ô (27 tỉnh thành + 6 hạ tầng): thêm Cao Bằng, Mộc Châu, Cát Bà, Lý Sơn, Côn Đảo.",
+    description: "Tăng lên 44 ô (27 tỉnh thành + 6 hạ tầng): Cao Bằng, Mộc Châu, Cát Bà, Côn Đảo.",
     badge: "44 Ô • Mới",
     tiles: VIETNAM_44_TILES,
   },
@@ -991,8 +1003,8 @@ export const MAPS: GameMap[] = [
   {
     id: "world-empire-60",
     name: "Siêu Đô Thị Toàn Cầu (60 Ô)",
-    description: "Đỉnh cao 60 ô (54 bất động sản mua được!): Kim Tự Tháp Giza tới Phố Wall New York.",
-    badge: "60 Ô • Cực đại",
+    description: "Đại chiến 60 ô Quốc kỳ 44 Quốc gia khắp 5 châu lục (từ Ai Cập, Pháp, Anh, Nhật tới Việt Nam).",
+    badge: "60 Ô • Quốc kỳ",
     tiles: WORLD_EMPIRE_60_TILES,
   },
   {

@@ -4,6 +4,7 @@ export interface LobbyPlayer {
   id: string;
   name: string;
   color: string;
+  avatar?: string | null;
   joinedAt: number;
   isBot?: boolean;
 }

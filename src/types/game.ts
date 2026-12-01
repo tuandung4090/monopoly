@@ -65,6 +65,7 @@ export interface Player {
   id: string;
   name: string;
   color: string;
+  avatar?: string | null;
   money: number;
   position: number;
   inPrison: boolean;
@@ -105,8 +106,10 @@ export interface LogEntry {
   playerId?: string;
   playerName?: string;
   playerColor?: string;
+  playerAvatar?: string | null;
   targetName?: string;
   targetColor?: string;
+  targetAvatar?: string | null;
 }
 
 export interface TradeOffer {
@@ -129,13 +132,13 @@ export interface AuctionState {
 
 export type TaiXiuChoice = "tai" | "xiu" | "bao";
 
-// Lãnh Địa Tử Chiến TÀI XỈU 1v1 (Kiểu Ulti ISO trong Valorant)
+// Lãnh Địa Tử Chiến TÀI XỈU 1v1 (Đổi vai: Người đi vào ô Cơ Hội được chọn cửa TÀI/XỈU/BÃO & tự tay nặn mở bát!)
 export interface TaiXiuDuelState {
   id: string;
-  dealerId: string; // Người đạp trúng ô Cơ Hội = NHÀ CÁI (chủ lãnh địa)
-  targetId: string | null; // Người bị kéo vào lãnh địa = NGƯỜI CHƠI CƯỠNG CHẾ
+  challengerId: string; // Người đạp trúng ô Cơ Hội = NGƯỜI CHƠI (chọn đối thủ, chọn Tài/Xỉu/Bão & mở bát)
+  dealerId: string | null; // Đối thủ bị kéo vào = NHÀ CÁI BẤT ĐẮC DĨ
   stake: number; // Cố định 5.000.000 ₫
-  stage: "select_target" | "pick_choice" | "revealed";
+  stage: "select_target" | "pick_choice" | "squeeze" | "revealed";
   choice: TaiXiuChoice | null;
   dice: [number, number, number] | null;
   outcome: TaiXiuChoice | null;
@@ -167,6 +170,26 @@ export interface LastPurchaseInfo {
   playerId: string;
   playerName: string;
   color: string;
+}
+
+export interface LastFullSetInfo {
+  id: string;
+  playerId: string;
+  playerName: string;
+  playerColor: string;
+  playerAvatar?: string | null;
+  group: string;
+  groupColor: string;
+  tileIds: number[];
+  tileNames: string[];
+}
+
+export interface LastDefeatNotice {
+  id: string;
+  playerId: string;
+  playerName: string;
+  playerColor: string;
+  playerAvatar?: string | null;
 }
 
 export interface GameState {
@@ -201,4 +224,6 @@ export interface GameState {
   lastMove?: LastMoveInfo | null;
   pendingMove?: PendingMoveInfo | null;
   lastPurchased?: LastPurchaseInfo | null;
+  lastFullSet?: LastFullSetInfo | null;
+  lastDefeat?: LastDefeatNotice | null;
 }

@@ -1,7 +1,14 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { GameMap, GameState, LogEntry, TaiXiuChoice, Tile } from "@/types/game";
+import {
+  GameMap,
+  GameState,
+  LastDefeatNotice,
+  LastFullSetInfo,
+  TaiXiuChoice,
+  Tile,
+} from "@/types/game";
 import { LobbyPlayer } from "@/types/room";
 import { formatVNDFull, formatVNDShort } from "@/lib/format";
 import { sound } from "@/lib/sound";
@@ -21,18 +28,15 @@ import {
   Check,
   ChevronsRight,
   Clock,
-  Copy,
+  Crown,
   Dices,
   Droplets,
   Footprints,
   Gavel,
   Gem,
   HelpCircle,
-  Home,
   KeyRound,
   Lock,
-  Maximize2,
-  Minimize2,
   Palmtree,
   Percent,
   Plane,
@@ -47,44 +51,30 @@ import {
   Zap,
 } from "lucide-react";
 
-interface BoardProps {
-  map: GameMap;
-  gameState: GameState | null;
-  lobbyPlayers?: LobbyPlayer[];
-  hostId?: string;
-  roomId?: string;
-  myId?: string;
-  isHost?: boolean;
-  expanded?: boolean;
-  boardScale?: number;
-  boardOffsetY?: number;
-  diceSkin?: DiceSkin;
-  hoveredPlayerId?: string | null;
-  onHoverPlayer?: (playerId: string | null) => void;
-  onToggleExpand?: () => void;
-  selectedTile: Tile | null;
-  canControl?: boolean;
-  preGameOverlay?: React.ReactNode;
-  onSelectTile: (tile: Tile | null) => void;
-  onRoll?: (manualBowl: boolean) => void;
-  onRevealBowl?: () => void;
-  onMovementComplete?: () => void;
-  onPayJail?: () => void;
-  onUseJailCard?: () => void;
-  onWaitJail?: () => void;
-  onBuy?: () => void;
-  onSkip?: () => void;
-  onEndTurn?: () => void;
-  onCloseCard?: () => void;
-  onBid?: (increment: number) => void;
-  onPassAuction?: () => void;
-  onSelectDuelTarget?: (targetId: string) => void;
-  onSubmitDuelChoice?: (choice: TaiXiuChoice) => void;
-  onCloseDuel?: () => void;
-  onBuildHouse?: (tileId: number) => void;
-  onSellHouse?: (tileId: number) => void;
-  onToggleMortgage?: (tileId: number) => void;
-  onResetToLobby?: () => void;
+// Icon Ngôi Nhà đặc sắc nét (thay cho chữ "Nhà x1")
+export function HouseSolidIcon({
+  className = "h-3.5 w-3.5",
+}: {
+  className?: string;
+}) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className}>
+      <path d="M12 3.2L2.8 11.1c-.5.4-.2 1.2.5 1.2H5v7.5c0 .7.5 1.2 1.2 1.2h4.1v-5.2h3.4V21h4.1c.7 0 1.2-.5 1.2-1.2v-7.5h1.7c.7 0 1-.8.5-1.2L12 3.2z" />
+    </svg>
+  );
+}
+
+// Icon Khách Sạn đặc sắc nét (thay cho chữ "Khách sạn / KS 5★")
+export function HotelSolidIcon({
+  className = "h-4 w-4",
+}: {
+  className?: string;
+}) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className}>
+      <path d="M5 3c-.6 0-1 .4-1 1v16H2.5v2h19v-2H20V4c0-.6-.4-1-1-1H5zm3 3h2.5v2.5H8V6zm5.5 0H16v2.5h-2.5V6zM8 10.5h2.5V13H8v-2.5zm5.5 0H16V13h-2.5v-2.5zM10.2 16h3.6v4h-3.6v-4z" />
+    </svg>
+  );
 }
 
 // Icon Vector Rương Kho Báu Vàng đồng bộ phong cách Sân bay
@@ -175,7 +165,6 @@ export function GoldenChestIcon({
   );
 }
 
-// Trả về Icon Vector đồng bộ kiểu Sân bay cho các ô Công ty Hạ tầng
 export function UtilityVectorIcon({
   name,
   className = "h-6 w-6",
@@ -225,7 +214,46 @@ export function UtilityVectorIcon({
   );
 }
 
-// Tự động chia đều 4 cạnh cho mọi kích thước bản đồ (40, 44, 48, 52, 56, 60 ô)
+interface BoardProps {
+  map: GameMap;
+  gameState: GameState | null;
+  lobbyPlayers?: LobbyPlayer[];
+  hostId?: string;
+  roomId?: string;
+  myId?: string;
+  isHost?: boolean;
+  expanded?: boolean;
+  boardScale?: number;
+  boardOffsetY?: number;
+  diceSkin?: DiceSkin;
+  hoveredPlayerId?: string | null;
+  onHoverPlayer?: (playerId: string | null) => void;
+  selectedTile: Tile | null;
+  canControl?: boolean;
+  preGameOverlay?: React.ReactNode;
+  onSelectTile: (tile: Tile | null) => void;
+  onRoll?: (manualBowl: boolean) => void;
+  onRevealBowl?: () => void;
+  onMovementComplete?: () => void;
+  onPayJail?: () => void;
+  onUseJailCard?: () => void;
+  onWaitJail?: () => void;
+  onBuy?: () => void;
+  onSkip?: () => void;
+  onEndTurn?: () => void;
+  onCloseCard?: () => void;
+  onBid?: (increment: number) => void;
+  onPassAuction?: () => void;
+  onSelectDuelTarget?: (dealerId: string) => void;
+  onSubmitDuelChoice?: (choice: TaiXiuChoice) => void;
+  onRevealDuelBowl?: () => void;
+  onCloseDuel?: () => void;
+  onBuildHouse?: (tileId: number) => void;
+  onSellHouse?: (tileId: number) => void;
+  onToggleMortgage?: (tileId: number) => void;
+  onResetToLobby?: () => void;
+}
+
 function getGridPosition(
   id: number,
   totalTiles: number
@@ -266,12 +294,6 @@ function formatCountdown(msLeft: number): string {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
-function formatLogPlainText(log: LogEntry): string {
-  const actor = log.playerName ? `${log.playerName} ` : "";
-  const target = log.targetName ? ` ${log.targetName}` : "";
-  return `${actor}${log.text}${target}`.trim();
-}
-
 export default function Board({
   map,
   gameState,
@@ -286,7 +308,6 @@ export default function Board({
   diceSkin = "ivory",
   hoveredPlayerId = null,
   onHoverPlayer,
-  onToggleExpand,
   selectedTile,
   preGameOverlay,
   onSelectTile,
@@ -304,6 +325,7 @@ export default function Board({
   onPassAuction,
   onSelectDuelTarget,
   onSubmitDuelChoice,
+  onRevealDuelBowl,
   onCloseDuel,
   onBuildHouse,
   onSellHouse,
@@ -320,11 +342,25 @@ export default function Board({
   );
   const [hoppingPlayerId, setHoppingPlayerId] = useState<string | null>(null);
   const [recentBuyTileId, setRecentBuyTileId] = useState<number | null>(null);
-  const [copiedLogs, setCopiedLogs] = useState(false);
+  const [celebratingSet, setCelebratingSet] = useState<LastFullSetInfo | null>(
+    null
+  );
+  const [defeatBanner, setDefeatBanner] = useState<LastDefeatNotice | null>(
+    null
+  );
   const [nowMs, setNowMs] = useState<number>(0);
 
-  const prevMoveIdRef = useRef<string | null>(null);
-  const prevPurchaseIdRef = useRef<string | null>(null);
+  // KHỞI TẠO "__ready__" ĐỂ LƯỢT ĐỔ XÚC XẮC ĐẦU TIÊN KHÔNG BAO GIỜ BỊ BỎ QUA HOẠT ẢNH CHẠY QUÂN!
+  const prevMoveIdRef = useRef<string>(gameState?.lastMove?.id || "__ready__");
+  const prevPurchaseIdRef = useRef<string>(
+    gameState?.lastPurchased?.id || "__ready__"
+  );
+  const prevFullSetIdRef = useRef<string>(
+    gameState?.lastFullSet?.id || "__ready__"
+  );
+  const prevDefeatIdRef = useRef<string>(
+    gameState?.lastDefeat?.id || "__ready__"
+  );
   const prevTurnPhaseRef = useRef<string | null>(null);
   const localRollActiveRef = useRef(false);
   const onMovementCompleteRef = useRef(onMovementComplete);
@@ -338,7 +374,6 @@ export default function Board({
   const gridDim = perSide + 1;
   const middleCount = perSide - 1;
 
-  // Khôi phục cài đặt Tự mở bát / Mở bát thủ công từ localStorage
   useEffect(() => {
     const saved = localStorage.getItem("ctp_auto_open_bowl");
     if (saved !== null) {
@@ -354,7 +389,6 @@ export default function Board({
     sound.playClick();
   };
 
-  // Đồng hồ đếm ngược 3 phút
   useEffect(() => {
     const t0 = setTimeout(() => setNowMs(Date.now()), 0);
     if (!gameState || gameState.phase !== "playing" || !gameState.turnDeadline) {
@@ -372,12 +406,20 @@ export default function Board({
   const lastEvent = gameState?.lastEvent || null;
   const turnPhase = gameState?.turnPhase || null;
 
-  // Đồng bộ hiệu ứng bát sứ khi quan sát người chơi khác / Bot
+  // Chống kẹt bát cục bộ: mỗi khi sang lượt mới ở pha "roll", đảm bảo bát luôn mở sẵn sàng!
+  useEffect(() => {
+    if (turnPhase === "roll" && !localRollActiveRef.current) {
+      const t = setTimeout(() => {
+        setBowlStage("open");
+      }, 0);
+      return () => clearTimeout(t);
+    }
+  }, [turnPhase, gameState?.currentPlayerIndex]);
+
   useEffect(() => {
     const prevPhase = prevTurnPhaseRef.current;
     prevTurnPhaseRef.current = turnPhase;
 
-    // Khi vừa mở trang mà đang ở pha nặn bát
     if (
       prevPhase === null &&
       turnPhase === "squeeze" &&
@@ -387,7 +429,6 @@ export default function Board({
       return () => clearTimeout(t);
     }
 
-    // Khi người khác bắt đầu vào pha nặn bát
     if (
       prevPhase !== null &&
       prevPhase !== "squeeze" &&
@@ -412,7 +453,6 @@ export default function Board({
       };
     }
 
-    // Khi người khác vừa kéo mở bát xong -> chuyển từ "squeeze" sang "moving"
     if (
       prevPhase === "squeeze" &&
       turnPhase &&
@@ -435,7 +475,6 @@ export default function Board({
       };
     }
 
-    // Khi Bot hoặc người khác tung ở chế độ Tự mở bát (chuyển thẳng từ "roll" sang "moving")
     if (
       prevPhase === "roll" &&
       turnPhase === "moving" &&
@@ -470,7 +509,6 @@ export default function Board({
     }
   }, [turnPhase, lastEvent]);
 
-  // Xóa vị trí giả lập ngay khi pha "moving" đã được quyết toán vào player.position chính thức
   useEffect(() => {
     if (turnPhase !== "moving") {
       const t = setTimeout(() => {
@@ -481,16 +519,29 @@ export default function Board({
     }
   }, [turnPhase]);
 
-  // HIỆU ỨNG QUÂN CỜ NHẢY TỪNG Ô: Khi nhảy chạm tới ô đích mới gọi onMovementComplete để tính tiền & ghi lịch sử!
+  // HIỆU ỨNG QUÂN CỜ NHẢY TỪNG Ô (Sửa triệt để lỗi lượt 1 hoặc reload bị đứng yên!)
   const lastMove = gameState?.lastMove || null;
   useEffect(() => {
-    if (!lastMove || lastMove.id === prevMoveIdRef.current) return;
-    const isFirstLoad = prevMoveIdRef.current === null;
+    if (!lastMove) return;
+    if (lastMove.id === prevMoveIdRef.current) {
+      // Nếu vừa F5 tải lại trang đúng lúc đang ở pha "moving", vẫn đảm bảo tự chốt di chuyển sau 600ms!
+      if (turnPhase === "moving") {
+        const rescue = setTimeout(() => {
+          onMovementCompleteRef.current?.();
+        }, 650);
+        return () => clearTimeout(rescue);
+      }
+      return;
+    }
     prevMoveIdRef.current = lastMove.id;
-    if (isFirstLoad) return;
 
     const totalSteps = Math.abs(lastMove.steps);
-    if (totalSteps <= 0) return;
+    if (totalSteps <= 0) {
+      const immediate = setTimeout(() => {
+        onMovementCompleteRef.current?.();
+      }, 100);
+      return () => clearTimeout(immediate);
+    }
 
     const dir = lastMove.steps >= 0 ? 1 : -1;
     const timers: ReturnType<typeof setTimeout>[] = [];
@@ -504,8 +555,8 @@ export default function Board({
       }, 0)
     );
 
-    const startDelay = localRollActiveRef.current ? 180 : 1220;
-    const stepMs = 105;
+    const startDelay = localRollActiveRef.current ? 180 : 1180;
+    const stepMs = 102;
 
     for (let i = 1; i <= totalSteps; i++) {
       const t = setTimeout(() => {
@@ -523,25 +574,23 @@ export default function Board({
       timers.push(t);
     }
 
-    // Ngay khi bước nhảy cuối cùng vừa đáp xuống ô đích -> chốt kết quả, cộng/trừ tiền & ghi lịch sử!
     const finishTimer = setTimeout(() => {
       setHoppingPlayerId(null);
+      localRollActiveRef.current = false;
       onMovementCompleteRef.current?.();
-    }, startDelay + totalSteps * stepMs + 90);
+    }, startDelay + totalSteps * stepMs + 85);
     timers.push(finishTimer);
 
     return () => {
       timers.forEach((tm) => clearTimeout(tm));
     };
-  }, [lastMove, totalTiles]);
+  }, [lastMove, totalTiles, turnPhase]);
 
-  // Hiệu ứng Sóng nổ sáng đậm khi vừa mua đất
+  // Sóng sáng khi vừa mua đất
   const lastPurchased = gameState?.lastPurchased || null;
   useEffect(() => {
     if (!lastPurchased || lastPurchased.id === prevPurchaseIdRef.current) return;
-    const isFirstLoad = prevPurchaseIdRef.current === null;
     prevPurchaseIdRef.current = lastPurchased.id;
-    if (isFirstLoad) return;
 
     const tStart = setTimeout(() => setRecentBuyTileId(lastPurchased.tileId), 0);
     const tEnd = setTimeout(() => setRecentBuyTileId(null), 2400);
@@ -550,6 +599,35 @@ export default function Board({
       clearTimeout(tEnd);
     };
   }, [lastPurchased]);
+
+  // THÔNG BÁO ĐẶC BIỆT & SOI SÁNG CHỈ CÁC Ô TRONG BỘ KHI GOM ĐỦ BỘ ĐẤT MÀU!
+  const lastFullSet = gameState?.lastFullSet || null;
+  useEffect(() => {
+    if (!lastFullSet || lastFullSet.id === prevFullSetIdRef.current) return;
+    prevFullSetIdRef.current = lastFullSet.id;
+
+    sound.play("win");
+    const tStart = setTimeout(() => setCelebratingSet(lastFullSet), 0);
+    const tEnd = setTimeout(() => setCelebratingSet(null), 4200);
+    return () => {
+      clearTimeout(tStart);
+      clearTimeout(tEnd);
+    };
+  }, [lastFullSet]);
+
+  // Thông báo khi có người bấm "Tôi là thằng thất bại" -> "{tên}: tôi tạ quá TvT"
+  const lastDefeat = gameState?.lastDefeat || null;
+  useEffect(() => {
+    if (!lastDefeat || lastDefeat.id === prevDefeatIdRef.current) return;
+    prevDefeatIdRef.current = lastDefeat.id;
+
+    const tStart = setTimeout(() => setDefeatBanner(lastDefeat), 0);
+    const tEnd = setTimeout(() => setDefeatBanner(null), 4200);
+    return () => {
+      clearTimeout(tStart);
+      clearTimeout(tEnd);
+    };
+  }, [lastDefeat]);
 
   const handleRollClick = () => {
     if (bowlStage !== "open") return;
@@ -565,32 +643,32 @@ export default function Board({
       setTimeout(() => {
         sound.playBowlCover();
         setBowlStage("dropping");
-      }, 1020);
+      }, 980);
       setTimeout(() => {
         setBowlStage("covered");
         localRollActiveRef.current = false;
-      }, 1240);
+      }, 1200);
     } else {
       setTimeout(() => {
         sound.playBowlCover();
         setBowlStage("dropping");
-      }, 1020);
+      }, 960);
       setTimeout(() => {
         setBowlStage("covered");
-      }, 1240);
+      }, 1180);
       setTimeout(() => {
         setBowlStage("sliding_open");
         sound.playBowlOpen(false);
         onRoll?.(false);
-      }, 1600);
+      }, 1500);
       setTimeout(() => {
         setBowlStage("open");
         setJustRevealed(true);
-      }, 2060);
+      }, 1960);
       setTimeout(() => {
         setJustRevealed(false);
         localRollActiveRef.current = false;
-      }, 2900);
+      }, 2800);
     }
   };
 
@@ -607,14 +685,6 @@ export default function Board({
       setJustRevealed(false);
       localRollActiveRef.current = false;
     }, 1200);
-  };
-
-  const handleCopyAllLogs = () => {
-    if (!gameState?.logs?.length) return;
-    const text = gameState.logs.map(formatLogPlainText).join("\n");
-    navigator.clipboard.writeText(text);
-    setCopiedLogs(true);
-    setTimeout(() => setCopiedLogs(false), 1800);
   };
 
   const currentPlayer =
@@ -668,7 +738,7 @@ export default function Board({
   const totalUtilitiesOnMap = map.tiles.filter(
     (t) => t.type === "utility"
   ).length;
-  // TỰ CÂN BẰNG VỪA KHÍT MÀN HÌNH MÁY TÍNH MẶC ĐỊNH + CHO PHÉP NGƯỜI CHƠI TỰ THU PHÓNG & KÉO LÊN XUỐNG!
+
   const cornerRatio = totalTiles >= 52 ? "1.68fr" : "1.75fr";
   const maxBoardWidthPx = expanded ? 1680 : 1420;
 
@@ -693,22 +763,52 @@ export default function Board({
           : "aspect-square lg:aspect-auto lg:h-[calc(100vh-14px)]"
       } min-h-[600px] rounded-2xl border border-white/12 p-1.5 shadow-[0_0_65px_rgba(0,0,0,0.65)] transition-transform duration-150`}
     >
-      {/* Nút Phóng to / Thu nhỏ bàn cờ */}
-      {onToggleExpand && (
-        <button
-          onClick={onToggleExpand}
-          title={expanded ? "Thu gọn" : "Mở rộng bàn cờ cực đại"}
-          className="absolute top-2 right-2 z-40 hidden lg:flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-black/65 text-purple-200 backdrop-blur hover:bg-purple-600 hover:text-white transition"
+      {/* BANNER CHÚC MỪNG ĐẶC BIỆT KHI SỞ HỮU ĐỦ BỘ NHÀ 3 MÀU / FULL NHÓM MÀU! */}
+      {celebratingSet && (
+        <div
+          style={{
+            borderColor: celebratingSet.groupColor,
+            boxShadow: `0 12px 45px rgba(0,0,0,0.85), 0 0 35px ${celebratingSet.groupColor}`,
+          }}
+          className="animate-fullset-banner pointer-events-none absolute top-14 left-1/2 z-50 flex items-center gap-3 rounded-2xl border-2 bg-[#161029]/95 px-5 py-3 text-left backdrop-blur-md"
         >
-          {expanded ? (
-            <Minimize2 className="h-3.5 w-3.5" />
-          ) : (
-            <Maximize2 className="h-3.5 w-3.5" />
-          )}
-        </button>
+          <PlayerAvatar
+            color={celebratingSet.playerColor}
+            avatar={celebratingSet.playerAvatar}
+            size="md"
+            glow
+          />
+          <div>
+            <div className="flex items-center gap-1.5 text-xs sm:text-sm font-black uppercase tracking-wide text-amber-300">
+              <Crown className="h-4 w-4 text-amber-400" />
+              <span>Chúc mừng {celebratingSet.playerName} đủ bộ đất!</span>
+            </div>
+            <div className="text-[11px] font-bold text-white">
+              {celebratingSet.tileNames.join(" • ")}{" "}
+              <span className="text-emerald-300">
+                (Mở khóa Xây Nhà & x2 Tiền Thuê!)
+              </span>
+            </div>
+          </div>
+        </div>
       )}
 
-      {/* ==================== CÁC Ô BÀN CỜ RỘNG THOÁNG (40 → 60 Ô) ==================== */}
+      {/* BANNER THÔNG BÁO "người chơi: tôi tạ quá TvT" KHI ĐẦU HÀNG / THẤT BẠI */}
+      {defeatBanner && (
+        <div className="animate-fullset-banner pointer-events-none absolute top-16 left-1/2 z-50 flex items-center gap-2.5 rounded-2xl border-2 border-rose-400/70 bg-[#240b15]/95 px-5 py-2.5 shadow-[0_12px_40px_rgba(225,29,72,0.5)] backdrop-blur-md">
+          <PlayerAvatar
+            color={defeatBanner.playerColor}
+            avatar={defeatBanner.playerAvatar}
+            size="sm"
+            glow
+          />
+          <span className="text-sm font-black text-rose-200">
+            <b className="text-white">{defeatBanner.playerName}</b>: tôi tạ quá TvT
+          </span>
+        </div>
+      )}
+
+      {/* ==================== CÁC Ô BÀN CỜ (40 → 60 Ô) ==================== */}
       {map.tiles.map((tile) => {
         const { row, col, side } = getGridPosition(tile.id, totalTiles);
         const isSelected = selectedTile?.id === tile.id;
@@ -718,12 +818,25 @@ export default function Board({
           : null;
         const isJustBought = recentBuyTileId === tile.id;
 
-        const isSpotlightMatch = Boolean(
+        const isFullColorSet = Boolean(
+          gameState &&
+            owner &&
+            tile.type === "property" &&
+            tile.group &&
+            ownsFullGroup(map, gameState.properties, owner.id, tile.group)
+        );
+
+        // Chế độ soi sáng: khi di chuột vào người chơi HOẶC khi vừa đủ bộ màu (chỉ sáng đúng các ô trong bộ màu đó!)
+        const isCelebratingThisTile = Boolean(
+          celebratingSet && celebratingSet.tileIds.includes(tile.id)
+        );
+        const isHoverMatch = Boolean(
           hoveredPlayerId && owner && owner.id === hoveredPlayerId
         );
-        const isDimmedBySpotlight = Boolean(
-          hoveredPlayerId && (!owner || owner.id !== hoveredPlayerId)
-        );
+        const isSpotlightMatch = isCelebratingThisTile || isHoverMatch;
+        const isDimmedBySpotlight = celebratingSet
+          ? !isCelebratingThisTile
+          : Boolean(hoveredPlayerId && (!owner || owner.id !== hoveredPlayerId));
 
         const playersHere =
           gameState?.players.filter((p) => {
@@ -735,7 +848,7 @@ export default function Board({
             return visualPos === tile.id;
           }) || (!gameState && tile.id === 0 ? lobbyPlayers : []);
 
-        // ==================== Ô NHÀ TÙ CHIA ĐÔI (ICON VECTOR ĐỒNG BỘ) ====================
+        // ==================== Ô NHÀ TÙ CHIA ĐÔI ====================
         if (tile.type === "prison") {
           const jailedHere = gameState
             ? gameState.players.filter((p) => {
@@ -767,9 +880,8 @@ export default function Board({
                 isSelected
                   ? "border-white ring-2 ring-purple-400 z-30 scale-[1.03]"
                   : "border-white/15 hover:border-purple-300/70"
-              } ${isDimmedBySpotlight ? "opacity-25 saturate-50" : ""}`}
+              } ${isDimmedBySpotlight ? "opacity-20 saturate-50" : ""}`}
             >
-              {/* NỬA NGOÀI: KHU THĂM TÙ */}
               <div className="absolute inset-0 flex flex-col justify-between bg-gradient-to-br from-[#2a2246] to-[#1b1530] p-1">
                 <div className="flex items-center justify-center gap-1">
                   <Footprints className="h-3 w-3 text-sky-300 drop-shadow-[0_0_6px_rgba(56,189,248,0.7)]" />
@@ -788,6 +900,7 @@ export default function Board({
                       >
                         <PlayerAvatar
                           color={p.color}
+                          avatar={p.avatar}
                           size="xs"
                           glow={currentPlayer?.id === p.id}
                         />
@@ -797,7 +910,6 @@ export default function Board({
                 )}
               </div>
 
-              {/* NỬA TRONG: KHU GIAM GIỮ VÀO TÙ */}
               <div
                 style={{
                   backgroundImage:
@@ -812,6 +924,7 @@ export default function Board({
                       <div key={p.id} className="relative">
                         <PlayerAvatar
                           color={p.color}
+                          avatar={p.avatar}
                           size="xs"
                           glow={currentPlayer?.id === p.id}
                         />
@@ -867,6 +980,11 @@ export default function Board({
             ? "right-0 inset-y-0 w-3.5"
             : "left-0 inset-y-0 w-3.5";
 
+        const spotlightColor =
+          isCelebratingThisTile && celebratingSet
+            ? celebratingSet.groupColor
+            : owner?.color || "#ffffff";
+
         return (
           <button
             key={tile.id}
@@ -881,20 +999,21 @@ export default function Board({
                 : owner
                 ? owner.color
                 : undefined,
-              boxShadow:
-                isSpotlightMatch && owner
-                  ? `0 0 32px ${owner.color}, 0 0 12px #ffffff, inset 0 0 0 2.5px #ffffff`
-                  : tile.type === "start"
-                  ? "0 0 26px rgba(250,204,21,0.35), inset 0 0 18px rgba(16,185,129,0.28)"
-                  : owner
-                  ? isJustBought
-                    ? `0 0 35px ${owner.color}, inset 0 0 0 2px ${owner.color}`
-                    : `0 0 16px ${owner.color}80, inset 0 0 0 1.5px ${owner.color}`
-                  : undefined,
+              boxShadow: isSpotlightMatch
+                ? `0 0 36px ${spotlightColor}, 0 0 14px #ffffff, inset 0 0 0 2.5px #ffffff`
+                : tile.type === "start"
+                ? "0 0 26px rgba(250,204,21,0.35), inset 0 0 18px rgba(16,185,129,0.28)"
+                : owner
+                ? isJustBought
+                  ? `0 0 35px ${owner.color}, inset 0 0 0 2px ${owner.color}`
+                  : isFullColorSet
+                  ? `0 0 22px ${owner.color}aa, inset 0 0 0 2px ${owner.color}`
+                  : `0 0 14px ${owner.color}75, inset 0 0 0 1.5px ${owner.color}`
+                : undefined,
             }}
             className={`group relative overflow-visible rounded-lg border text-center select-none transition-all duration-250 ${
               isSpotlightMatch
-                ? "z-40 scale-[1.08] brightness-125"
+                ? "z-40 scale-[1.09] brightness-125"
                 : isDimmedBySpotlight
                 ? "opacity-20 saturate-50 scale-[0.98]"
                 : isSelected
@@ -906,7 +1025,6 @@ export default function Board({
               prop?.mortgaged ? "grayscale opacity-55" : ""
             }`}
           >
-            {/* Sóng nổ sáng rực khi vừa mua đất */}
             {isJustBought && owner && (
               <>
                 <div
@@ -922,7 +1040,7 @@ export default function Board({
               </>
             )}
 
-            {/* 1. KHỐI MÀU ĐẶC CHỦ SỞ HỮU / GIÁ TIỀN / THUẾ -10% BÊN NGOÀI */}
+            {/* 1. KHỐI MÀU CHỦ SỞ HỮU / GIÁ TIỀN / ICON NGÔI NHÀ ×1 & ICON KHÁCH SẠN + NHÁY MÀU KHI ĐỦ BỘ ĐẤT! */}
             {hasOuterBand && (
               <div
                 style={{
@@ -932,10 +1050,12 @@ export default function Board({
                     ? "rgba(136, 19, 55, 0.9)"
                     : "#2f284b",
                 }}
-                className={`absolute ${outerBandPosClass} z-20 flex items-center justify-center overflow-hidden rounded-[inherit] transition-colors duration-300`}
+                className={`absolute ${outerBandPosClass} z-20 flex items-center justify-center overflow-hidden rounded-[inherit] transition-colors duration-300 ${
+                  isFullColorSet && !prop?.mortgaged ? "animate-fullset-flash" : ""
+                }`}
               >
                 <span
-                  className={`font-black leading-none tracking-tight ${
+                  className={`inline-flex items-center justify-center gap-0.5 font-black leading-none tracking-tight ${
                     isHorizontalTile
                       ? "-rotate-90 whitespace-nowrap text-[9px] sm:text-[11px]"
                       : "text-[9px] sm:text-[11px]"
@@ -947,24 +1067,30 @@ export default function Board({
                       : "text-gray-100"
                   }`}
                 >
-                  {prop && prop.houses > 0
-                    ? prop.houses === 5
-                      ? "KS 5★"
-                      : `Nhà ×${prop.houses}`
-                    : tile.price
-                    ? formatVNDShort(tile.price)
-                    : tile.taxPercent
-                    ? `-${tile.taxPercent}%`
-                    : `-${formatVNDShort(tile.taxAmount)}`}
+                  {prop && prop.houses > 0 ? (
+                    prop.houses === 5 ? (
+                      <HotelSolidIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                    ) : (
+                      <>
+                        <HouseSolidIcon className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
+                        <span>×{prop.houses}</span>
+                      </>
+                    )
+                  ) : tile.price ? (
+                    formatVNDShort(tile.price)
+                  ) : tile.taxPercent ? (
+                    `-${tile.taxPercent}%`
+                  ) : (
+                    `-${formatVNDShort(tile.taxAmount)}`
+                  )}
                 </span>
               </div>
             )}
 
-            {/* 2. PHẦN THÂN Ô CỜ (ĐỒNG BỘ ICON VECTOR KIỂU SÂN BAY CHO MỌI Ô CHỨC NĂNG, GIỮ ẢNH ĐỊA DANH CHO Ô ĐẤT) */}
+            {/* 2. PHẦN THÂN Ô CỜ */}
             <div
               className={`absolute ${bodyMarginClass} overflow-hidden rounded-[inherit]`}
             >
-              {/* Ô BẮT ĐẦU RỰC RỠ NỔI BẬT (+30 TR KHI DỪNG ĐÚNG Ô!) */}
               {tile.type === "start" ? (
                 <div
                   style={{
@@ -986,7 +1112,6 @@ export default function Board({
                   </span>
                 </div>
               ) : tile.type === "airport" ? (
-                /* SÂN BAY: ICON VECTOR MÁY BAY PHÁT SÁNG */
                 <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#2a2349] via-[#211b3a] to-[#17122b] px-0.5">
                   <Plane className="h-5 w-5 sm:h-7 sm:w-7 text-sky-300 drop-shadow-[0_2px_10px_rgba(56,189,248,0.75)] transition-transform duration-300 group-hover:scale-115 group-hover:-translate-y-0.5" />
                   <span className="mt-0.5 text-[8.5px] sm:text-[10px] font-extrabold leading-tight text-white line-clamp-2">
@@ -994,7 +1119,6 @@ export default function Board({
                   </span>
                 </div>
               ) : tile.type === "treasure" ? (
-                /* KHÍ VẬN: ICON VECTOR RƯƠNG KHO BÁU VÀNG */
                 <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#352315] via-[#26192c] to-[#191229] px-0.5">
                   <GoldenChestIcon className="h-7 w-7 sm:h-9 sm:w-9 drop-shadow-[0_3px_10px_rgba(251,191,36,0.6)] transition-transform duration-300 group-hover:scale-115" />
                   <span className="text-[8.5px] sm:text-[10px] font-extrabold leading-tight text-amber-200">
@@ -1002,7 +1126,6 @@ export default function Board({
                   </span>
                 </div>
               ) : tile.type === "chance" ? (
-                /* CƠ HỘI: ICON VECTOR DẤU HỎI NEON ĐỒNG BỘ KIỂU SÂN BAY */
                 <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#371942] via-[#251738] to-[#17122b] px-0.5">
                   <HelpCircle className="h-5 w-5 sm:h-7 sm:w-7 text-pink-300 drop-shadow-[0_2px_12px_rgba(244,114,182,0.8)] transition-transform duration-300 group-hover:scale-115" />
                   <span className="mt-0.5 text-[8.5px] sm:text-[10px] font-extrabold leading-tight text-pink-100">
@@ -1010,7 +1133,6 @@ export default function Board({
                   </span>
                 </div>
               ) : tile.type === "utility" ? (
-                /* CÔNG TY ĐIỆN / NƯỚC / HẠ TẦNG: ICON VECTOR PHÁT SÁNG ĐỒNG BỘ KIỂU SÂN BAY */
                 <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#26234a] via-[#1d1938] to-[#151129] px-0.5">
                   <UtilityVectorIcon
                     name={tile.name}
@@ -1021,7 +1143,6 @@ export default function Board({
                   </span>
                 </div>
               ) : tile.type === "tax" ? (
-                /* Ô THUẾ (-10% THUẾ TNCN & THUẾ XA XỈ): ICON VECTOR PHÁT SÁNG */
                 <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#3b162d] via-[#27152f] to-[#171128] px-0.5">
                   {tile.taxPercent ? (
                     <Percent className="h-5 w-5 sm:h-7 sm:w-7 text-rose-300 drop-shadow-[0_2px_10px_rgba(251,113,133,0.8)] transition-transform duration-300 group-hover:scale-115" />
@@ -1033,7 +1154,6 @@ export default function Board({
                   </span>
                 </div>
               ) : tile.type === "vacation" ? (
-                /* TRẠM NGHỈ DƯỠNG: ICON VECTOR CÂY DỪA PHÁT SÁNG + HŨ TIỀN TRỰC TIẾP */
                 <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#123836] via-[#182938] to-[#151229] px-1">
                   <Palmtree className="h-6 w-6 sm:h-8 sm:w-8 text-emerald-300 drop-shadow-[0_2px_12px_rgba(52,211,153,0.8)] transition-transform duration-300 group-hover:scale-115" />
                   <span className="mt-0.5 text-[9.5px] sm:text-[11px] font-black leading-tight text-emerald-100">
@@ -1046,7 +1166,6 @@ export default function Board({
                   )}
                 </div>
               ) : tile.type === "go_to_prison" ? (
-                /* Ô VÀO TÙ: ICON VECTOR CÒI CẢNH SÁT PHÁT SÁNG */
                 <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#3d1524] via-[#251636] to-[#161129] px-1">
                   <Siren className="h-6 w-6 sm:h-8 sm:w-8 text-rose-400 drop-shadow-[0_2px_12px_rgba(251,113,133,0.85)] transition-transform duration-300 group-hover:scale-115" />
                   <span className="mt-1 text-[9.5px] sm:text-[11px] font-black leading-tight text-rose-200">
@@ -1054,7 +1173,6 @@ export default function Board({
                   </span>
                 </div>
               ) : (
-                /* Ô ĐẤT ĐỊA DANH THẬT SẮC NÉT */
                 <>
                   {tile.image && (
                     <>
@@ -1068,7 +1186,7 @@ export default function Board({
                         }}
                         className="h-full w-full object-cover opacity-92 brightness-110 contrast-105 transition-transform duration-500 group-hover:scale-115"
                       />
-                      <div className="absolute inset-0 bg-gradient-to-b from-black/10 via-black/25 to-black/75" />
+                      <div className="absolute inset-0 bg-gradient-to-b from-black/15 via-black/30 to-black/75" />
                     </>
                   )}
 
@@ -1078,7 +1196,11 @@ export default function Board({
                         backgroundColor: tile.color,
                         boxShadow: `0 0 14px ${tile.color}, inset 0 1px 1px rgba(255,255,255,0.45)`,
                       }}
-                      className={`absolute z-10 ${colorBarSizeClass}`}
+                      className={`absolute z-10 ${colorBarSizeClass} ${
+                        isFullColorSet && !prop?.mortgaged
+                          ? "animate-fullset-flash"
+                          : ""
+                      }`}
                     />
                   )}
 
@@ -1091,7 +1213,7 @@ export default function Board({
               )}
             </div>
 
-            {/* Huy hiệu tròn viền màu bộ đất TO ĐẬM nhô vào mép trong bàn cờ */}
+            {/* Huy hiệu tròn viền màu bộ đất nhô vào mép trong bàn cờ */}
             {tile.color && tile.image && (
               <div
                 style={{
@@ -1099,6 +1221,8 @@ export default function Board({
                   boxShadow: `0 2px 8px rgba(0,0,0,0.8), 0 0 10px ${tile.color}`,
                 }}
                 className={`pointer-events-none absolute z-20 hidden sm:block h-7 w-7 border-[3px] overflow-hidden rounded-full bg-[#1a1330] ${
+                  isFullColorSet && !prop?.mortgaged ? "animate-fullset-flash" : ""
+                } ${
                   side === "top"
                     ? "-bottom-3 left-1/2 -translate-x-1/2"
                     : side === "bottom"
@@ -1139,6 +1263,7 @@ export default function Board({
                     >
                       <PlayerAvatar
                         color={p.color}
+                        avatar={p.avatar}
                         size="sm"
                         glow={isTurnHere || !gameState}
                       />
@@ -1158,13 +1283,13 @@ export default function Board({
           gridColumn: `2 / ${gridDim}`,
           backgroundColor: "var(--center-bg)",
         }}
-        className="theme-panel relative flex flex-col items-center justify-center overflow-hidden rounded-xl px-3 py-2.5 text-center"
+        className="relative flex flex-col items-center justify-center overflow-hidden rounded-xl px-3 py-2.5 text-center"
       >
         {/* 1. Phiên ĐẤU GIÁ */}
         {gameState?.turnPhase === "auction" &&
         gameState.auction &&
         auctionTile ? (
-          <div className="relative z-20 w-full max-w-md overflow-hidden rounded-3xl border border-amber-400/45 bg-[#1b1433] shadow-2xl">
+          <div className="relative z-20 w-full max-w-md overflow-hidden rounded-3xl border border-amber-400/45 bg-[#1b1433] text-white shadow-2xl">
             <div className="relative flex h-36 w-full items-center justify-center bg-[#231a42]">
               {auctionTile.type === "airport" ? (
                 <Plane className="h-16 w-16 text-sky-300 drop-shadow-[0_4px_20px_rgba(56,189,248,0.65)]" />
@@ -1206,7 +1331,12 @@ export default function Board({
                 <div className="flex items-center justify-center gap-2 text-xs text-purple-200">
                   {highestBidder ? (
                     <>
-                      <PlayerAvatar color={highestBidder.color} size="xs" glow />
+                      <PlayerAvatar
+                        color={highestBidder.color}
+                        avatar={highestBidder.avatar}
+                        size="xs"
+                        glow
+                      />
                       <span>
                         Đang dẫn: <b>{highestBidder.name}</b>
                       </span>
@@ -1256,8 +1386,8 @@ export default function Board({
             </div>
           </div>
         ) : gameState?.activeCard && gameState.turnPhase !== "moving" ? (
-          /* 2. Thẻ CƠ HỘI / RƯƠNG KHÍ VẬN (Hiện sau khi quân cờ đã nhảy tới nơi!) */
-          <div className="relative z-20 w-full max-w-sm overflow-hidden rounded-3xl border border-amber-400/50 bg-[#1d1536] shadow-[0_0_50px_rgba(251,191,36,0.28)]">
+          /* 2. Thẻ CƠ HỘI / RƯƠNG KHÍ VẬN */
+          <div className="relative z-20 w-full max-w-sm overflow-hidden rounded-3xl border border-amber-400/50 bg-[#1d1536] text-white shadow-[0_0_50px_rgba(251,191,36,0.28)]">
             <div className="relative flex h-44 w-full items-center justify-center bg-[#251a44]">
               {gameState.activeCard.deck === "treasure" ? (
                 <GoldenChestIcon className="h-24 w-24 drop-shadow-[0_6px_20px_rgba(251,191,36,0.6)]" />
@@ -1310,178 +1440,217 @@ export default function Board({
             </div>
           </div>
         ) : selectedTile ? (
-          /* 3. SỔ ĐỎ CHI TIẾT Ô ĐẤT & Ô CHỨC NĂNG */
-          <div className="relative z-20 w-full max-w-sm overflow-hidden rounded-3xl border border-purple-400/45 bg-[#1b1530] shadow-2xl">
-            <div className="relative flex h-40 w-full items-center justify-center bg-[#241c40]">
-              {selectedTile.type === "start" ? (
-                <div className="flex h-20 w-20 items-center justify-center rounded-full bg-gradient-to-br from-amber-300 via-amber-400 to-emerald-400 shadow-[0_0_28px_rgba(250,204,21,0.8)]">
-                  <ChevronsRight className="h-12 w-12 text-[#130e24] stroke-[2.8]" />
-                </div>
-              ) : selectedTile.type === "airport" ? (
-                <Plane className="h-20 w-20 text-sky-300 drop-shadow-[0_4px_20px_rgba(56,189,248,0.65)]" />
-              ) : selectedTile.type === "treasure" ? (
-                <GoldenChestIcon className="h-24 w-24" />
-              ) : selectedTile.type === "chance" ? (
-                <HelpCircle className="h-20 w-20 text-pink-300 drop-shadow-[0_4px_20px_rgba(244,114,182,0.7)]" />
-              ) : selectedTile.type === "utility" ? (
-                <UtilityVectorIcon
-                  name={selectedTile.name}
-                  className="h-20 w-20"
+          /* 3. SỔ ĐỎ CHI TIẾT VIỆT HÓA CHUẨN MẪU SAN FRANCISCO (CÓ ICON NHÀ & ICON KHÁCH SẠN!) */
+          <div className="relative z-20 w-full max-w-[330px] overflow-hidden rounded-3xl border border-white/15 bg-[#1b142d] text-white shadow-[0_24px_65px_rgba(0,0,0,0.85)]">
+            {selectedTile.color && (
+              <div
+                className="h-3 w-full"
+                style={{ backgroundColor: selectedTile.color }}
+              />
+            )}
+
+            {/* Nền mờ tinh tế từ ảnh địa danh / quốc kỳ phía sau giống hệt mẫu San Francisco */}
+            {selectedTile.image && selectedTile.type === "property" && (
+              <div className="pointer-events-none absolute inset-x-0 top-3 h-48 overflow-hidden opacity-22">
+                <img
+                  src={selectedTile.image}
+                  alt=""
+                  className="h-full w-full object-cover blur-[2px] scale-110"
                 />
-              ) : selectedTile.type === "tax" ? (
-                selectedTile.taxPercent ? (
-                  <Percent className="h-20 w-20 text-rose-300 drop-shadow-[0_4px_20px_rgba(251,113,133,0.7)]" />
-                ) : (
-                  <Gem className="h-20 w-20 text-fuchsia-300 drop-shadow-[0_4px_20px_rgba(232,121,249,0.7)]" />
-                )
-              ) : selectedTile.type === "vacation" ? (
-                <Palmtree className="h-20 w-20 text-emerald-300 drop-shadow-[0_4px_20px_rgba(52,211,153,0.7)]" />
-              ) : selectedTile.type === "go_to_prison" ? (
-                <Siren className="h-20 w-20 text-rose-400 drop-shadow-[0_4px_20px_rgba(251,113,133,0.75)]" />
-              ) : selectedTile.type === "prison" ? (
-                <Lock className="h-20 w-20 text-amber-300 drop-shadow-[0_4px_20px_rgba(251,191,36,0.7)]" />
-              ) : (
-                selectedTile.image && (
-                  <img
-                    src={selectedTile.image}
-                    alt={selectedTile.name}
-                    className="h-full w-full object-cover brightness-110"
-                  />
-                )
-              )}
-              <div className="absolute inset-0 bg-gradient-to-t from-[#1b1530] via-black/15 to-transparent" />
-              {selectedTile.color && (
-                <div
-                  className="absolute top-0 left-0 h-3.5 w-full shadow-md"
-                  style={{ backgroundColor: selectedTile.color }}
-                />
-              )}
-              <div className="absolute bottom-2.5 left-4 right-4 flex items-end justify-between">
-                <h3 className="text-xl font-black text-white drop-shadow-lg">
+                <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[#1b142d]/70 to-[#1b142d]" />
+              </div>
+            )}
+
+            <div className="relative z-10 p-5 space-y-3 text-xs">
+              {/* Tiêu đề ô */}
+              <div className="text-center space-y-1.5">
+                {selectedTile.type !== "property" && (
+                  <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-white/5 border border-white/10">
+                    {selectedTile.type === "start" ? (
+                      <ChevronsRight className="h-8 w-8 text-amber-300" />
+                    ) : selectedTile.type === "airport" ? (
+                      <Plane className="h-8 w-8 text-sky-300" />
+                    ) : selectedTile.type === "treasure" ? (
+                      <GoldenChestIcon className="h-9 w-9" />
+                    ) : selectedTile.type === "chance" ? (
+                      <HelpCircle className="h-8 w-8 text-pink-300" />
+                    ) : selectedTile.type === "utility" ? (
+                      <UtilityVectorIcon
+                        name={selectedTile.name}
+                        className="h-8 w-8"
+                      />
+                    ) : selectedTile.type === "tax" ? (
+                      selectedTile.taxPercent ? (
+                        <Percent className="h-8 w-8 text-rose-300" />
+                      ) : (
+                        <Gem className="h-8 w-8 text-fuchsia-300" />
+                      )
+                    ) : selectedTile.type === "vacation" ? (
+                      <Palmtree className="h-8 w-8 text-emerald-300" />
+                    ) : selectedTile.type === "go_to_prison" ? (
+                      <Siren className="h-8 w-8 text-rose-400" />
+                    ) : (
+                      <Lock className="h-8 w-8 text-amber-300" />
+                    )}
+                  </div>
+                )}
+
+                <h3 className="text-2xl font-black tracking-tight text-white drop-shadow">
                   {selectedTile.name}
                 </h3>
-                {selectedTile.price ? (
-                  <span className="rounded-xl bg-black/85 px-3 py-1 text-xs font-black text-amber-300">
-                    {formatVNDShort(selectedTile.price)}
-                  </span>
-                ) : selectedTile.taxPercent ? (
-                  <span className="rounded-xl bg-rose-950/90 px-3 py-1 text-xs font-black text-rose-200">
-                    -{selectedTile.taxPercent}%
-                  </span>
-                ) : null}
+
+                {selectedOwner && (
+                  <div
+                    style={{
+                      backgroundColor: `${selectedOwner.color}22`,
+                      borderColor: selectedOwner.color,
+                    }}
+                    className="inline-flex items-center justify-center gap-2 rounded-full border px-3 py-1 text-[11px] text-white"
+                  >
+                    <PlayerAvatar
+                      color={selectedOwner.color}
+                      avatar={selectedOwner.avatar}
+                      size="xs"
+                      glow
+                    />
+                    <b>{selectedOwner.name}</b>
+                    {selectedOwner.inPrison && (
+                      <span className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">
+                        Ở tù (Miễn thuê)
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
-            </div>
 
-            <div className="p-4 pt-2 space-y-2 text-xs">
-              {selectedOwner && (
-                <div
-                  style={{
-                    backgroundColor: `${selectedOwner.color}25`,
-                    borderColor: selectedOwner.color,
-                  }}
-                  className="flex items-center justify-center gap-2 rounded-xl border py-1.5 text-white"
-                >
-                  <span className="text-gray-300">Sở hữu bởi:</span>
-                  <PlayerAvatar color={selectedOwner.color} size="xs" glow />
-                  <b className="text-sm">{selectedOwner.name}</b>
-                  {selectedOwner.inPrison && (
-                    <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
-                      Đang ở tù (Miễn thuê)
-                    </span>
-                  )}
-                </div>
-              )}
-
-              {/* BẢNG CHI TIẾT TỪNG CẤP NHÀ */}
+              {/* BẢNG THUÊ NHÀ VIỆT HÓA CHUẨN MẪU (KHI VÀO Ô / TIỀN THUÊ + GIÁ MUA | ICON NHÀ | ICON KHÁCH SẠN) */}
               {selectedTile.rent && (
-                <div className="rounded-2xl border border-white/10 bg-[#140f25] p-2.5 space-y-1 text-gray-300">
-                  {[
-                    {
-                      houses: 0,
-                      label: "Tiền thuê đất trống",
-                      amount: selectedTile.rent[0],
-                    },
-                    {
-                      houses: 1,
-                      label: "Khi xây 1 Nhà",
-                      amount: selectedTile.rent[1],
-                    },
-                    {
-                      houses: 2,
-                      label: "Khi xây 2 Nhà",
-                      amount: selectedTile.rent[2],
-                    },
-                    {
-                      houses: 3,
-                      label: "Khi xây 3 Nhà",
-                      amount: selectedTile.rent[3],
-                    },
-                    {
-                      houses: 4,
-                      label: "Khi xây 4 Nhà",
-                      amount: selectedTile.rent[4],
-                    },
-                    {
-                      houses: 5,
-                      label: "Khách sạn 5★ (Tối đa)",
-                      amount: selectedTile.rent[5],
-                    },
-                  ].map((tier) => {
-                    const isCurrentTier =
-                      Boolean(selectedProp?.ownerId) &&
-                      (selectedProp?.houses || 0) === tier.houses;
-                    return (
-                      <div
-                        key={tier.houses}
-                        className={`flex items-center justify-between rounded-lg px-2 py-0.5 ${
-                          isCurrentTier
-                            ? "bg-purple-500/25 font-extrabold text-amber-300 ring-1 ring-purple-400/50"
-                            : tier.houses === 5
-                            ? "text-emerald-300 font-bold"
-                            : ""
-                        }`}
-                      >
-                        <span>
-                          {tier.label}
-                          {isCurrentTier ? " (Hiện tại)" : ""}
-                        </span>
-                        <span className="font-extrabold text-white">
-                          {formatVNDFull(tier.amount)}
-                        </span>
+                <>
+                  <div className="space-y-1.5 pt-1 text-[13px]">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-[#9e93bd] pb-1">
+                      <span className="border-b border-[#9e93bd]/50 pb-0.5">
+                        Khi vào ô
+                      </span>
+                      <span className="border-b border-[#9e93bd]/50 pb-0.5">
+                        Tiền thuê
+                      </span>
+                    </div>
+
+                    {[
+                      {
+                        houses: 0,
+                        label: "Đất trống",
+                        amount: selectedTile.rent[0],
+                      },
+                      {
+                        houses: 1,
+                        label: "Có 1 nhà",
+                        amount: selectedTile.rent[1],
+                      },
+                      {
+                        houses: 2,
+                        label: "Có 2 nhà",
+                        amount: selectedTile.rent[2],
+                      },
+                      {
+                        houses: 3,
+                        label: "Có 3 nhà",
+                        amount: selectedTile.rent[3],
+                      },
+                      {
+                        houses: 4,
+                        label: "Có 4 nhà",
+                        amount: selectedTile.rent[4],
+                      },
+                      {
+                        houses: 5,
+                        label: "Có khách sạn",
+                        amount: selectedTile.rent[5],
+                      },
+                    ].map((tier) => {
+                      const isCurrentTier =
+                        Boolean(selectedProp?.ownerId) &&
+                        (selectedProp?.houses || 0) === tier.houses;
+                      const isFullUnbuilt =
+                        tier.houses === 0 &&
+                        selectedOwner &&
+                        gameState?.rules.x2FullSet &&
+                        ownsFullGroup(
+                          map,
+                          gameState.properties,
+                          selectedOwner.id,
+                          selectedTile.group
+                        ) &&
+                        (selectedProp?.houses || 0) === 0;
+
+                      return (
+                        <div
+                          key={tier.houses}
+                          className={`flex items-center justify-between rounded-lg px-2 py-0.5 transition ${
+                            isCurrentTier
+                              ? "bg-purple-500/25 font-black text-amber-300 ring-1 ring-purple-400/50"
+                              : "text-gray-200"
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            {tier.houses >= 1 && tier.houses <= 4 && (
+                              <HouseSolidIcon className="h-3.5 w-3.5 text-emerald-400/90" />
+                            )}
+                            {tier.houses === 5 && (
+                              <HotelSolidIcon className="h-3.5 w-3.5 text-amber-400" />
+                            )}
+                            <span>{tier.label}</span>
+                          </span>
+                          <span className="font-extrabold text-white">
+                            {isFullUnbuilt
+                              ? `${formatVNDShort(tier.amount * 2)} (x2)`
+                              : formatVNDShort(tier.amount)}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Hàng đáy 3 cột: Giá mua | Icon Nhà | Icon Khách Sạn */}
+                  <div className="grid grid-cols-3 gap-2 border-t border-white/10 pt-3 text-center">
+                    <div>
+                      <div className="text-[11px] font-semibold text-[#9e93bd]">
+                        Giá mua
                       </div>
-                    );
-                  })}
-
-                  {gameState?.rules.x2FullSet && (
-                    <div className="flex justify-between px-2 pt-0.5 text-[11px] text-sky-300">
-                      <span>Đủ bộ màu (chưa xây nhà, x2)</span>
-                      <span className="font-bold">
-                        {formatVNDFull(selectedTile.rent[0] * 2)}
-                      </span>
+                      <div className="mt-0.5 text-sm font-black text-white">
+                        {formatVNDShort(selectedTile.price)}
+                      </div>
                     </div>
-                  )}
-
-                  {selectedTile.houseCost && (
-                    <div className="flex justify-between border-t border-white/10 px-2 pt-1.5 text-purple-300">
-                      <span>Giá xây / nâng cấp mỗi cấp</span>
-                      <span className="font-extrabold">
-                        {formatVNDFull(selectedTile.houseCost)}
-                      </span>
+                    <div>
+                      <div className="flex justify-center text-[#9e93bd]">
+                        <HouseSolidIcon className="h-4 w-4" />
+                      </div>
+                      <div className="mt-0.5 text-sm font-black text-white">
+                        {formatVNDShort(selectedTile.houseCost)}
+                      </div>
                     </div>
-                  )}
-                </div>
+                    <div>
+                      <div className="flex justify-center text-[#9e93bd]">
+                        <HotelSolidIcon className="h-4 w-4" />
+                      </div>
+                      <div className="mt-0.5 text-sm font-black text-white">
+                        {formatVNDShort(selectedTile.houseCost)}
+                      </div>
+                    </div>
+                  </div>
+                </>
               )}
 
               {selectedTile.type === "start" && (
                 <div className="rounded-xl bg-white/5 p-2.5 text-[11px] text-gray-200 space-y-1 text-left">
                   <p>
-                    • Đi ngang vượt qua ô Bắt Đầu:{" "}
+                    • Đi ngang qua ô Bắt Đầu:{" "}
                     <b className="text-emerald-300">
                       +{formatVNDFull(PASS_START_BONUS)}
                     </b>
                   </p>
                   <p>
-                    • Đáp dừng <b>ĐÚNG tại ô Bắt Đầu</b>:{" "}
+                    • Dừng <b>ĐÚNG tại ô Bắt Đầu</b>:{" "}
                     <b className="text-amber-300">
                       +{formatVNDFull(EXACT_START_BONUS)}
                     </b>
@@ -1493,8 +1662,8 @@ export default function Board({
                 <div className="rounded-xl bg-white/5 p-2.5 text-[11px] text-gray-200 space-y-1 text-left">
                   {selectedTile.taxPercent ? (
                     <p>
-                      • Khấu trừ <b>{selectedTile.taxPercent}%</b> số tiền hiện có
-                      của người chơi khi bước vào ô này.
+                      • Khấu trừ <b>{selectedTile.taxPercent}%</b> số tiền hiện
+                      có của người chơi.
                     </p>
                   ) : (
                     <p>
@@ -1503,8 +1672,7 @@ export default function Board({
                     </p>
                   )}
                   <p className="text-emerald-300">
-                    • Toàn bộ số tiền bị trừ sẽ được bỏ thẳng vào{" "}
-                    <b>Hũ Nghỉ Dưỡng</b>!
+                    • Tiền thu được bỏ thẳng vào <b>Hũ Nghỉ Dưỡng</b>!
                   </p>
                 </div>
               )}
@@ -1512,16 +1680,12 @@ export default function Board({
               {selectedTile.type === "airport" && (
                 <div className="rounded-2xl border border-white/10 bg-[#140f25] p-2.5 space-y-1 text-gray-300">
                   {[
-                    { c: 1, v: "2.500.000 ₫" },
-                    { c: 2, v: "5.000.000 ₫" },
-                    { c: 3, v: "10.000.000 ₫" },
-                    { c: 4, v: "20.000.000 ₫" },
-                    ...(totalAirportsOnMap >= 5
-                      ? [{ c: 5, v: "30.000.000 ₫" }]
-                      : []),
-                    ...(totalAirportsOnMap >= 6
-                      ? [{ c: 6, v: "40.000.000 ₫" }]
-                      : []),
+                    { c: 1, v: "2,5 Tr" },
+                    { c: 2, v: "5 Tr" },
+                    { c: 3, v: "10 Tr" },
+                    { c: 4, v: "20 Tr" },
+                    ...(totalAirportsOnMap >= 5 ? [{ c: 5, v: "30 Tr" }] : []),
+                    ...(totalAirportsOnMap >= 6 ? [{ c: 6, v: "40 Tr" }] : []),
                   ].map((r) => (
                     <div key={r.c} className="flex justify-between px-1">
                       <span>Sở hữu {r.c} Sân bay</span>
@@ -1536,20 +1700,18 @@ export default function Board({
                   <div className="flex justify-between px-1">
                     <span>Sở hữu 1 Công ty</span>
                     <span className="font-bold text-white">
-                      400.000 ₫ × Tổng nút
+                      400 K × Tổng nút
                     </span>
                   </div>
                   <div className="flex justify-between px-1 text-emerald-300">
                     <span>Sở hữu 2 Công ty</span>
-                    <span className="font-extrabold">
-                      1.000.000 ₫ × Tổng nút
-                    </span>
+                    <span className="font-extrabold">1 Tr × Tổng nút</span>
                   </div>
                   {totalUtilitiesOnMap >= 3 && (
                     <div className="flex justify-between px-1 text-amber-300">
                       <span>Sở hữu 3+ Công ty</span>
                       <span className="font-extrabold">
-                        1.8 Tr – 2.8 Tr × Tổng nút
+                        1,8 Tr – 2,8 Tr × Tổng nút
                       </span>
                     </div>
                   )}
@@ -1562,13 +1724,13 @@ export default function Board({
                     • <b>Thăm tù:</b> Đi ngang qua bình thường.
                   </p>
                   <p>
-                    • <b>Vào tù:</b> Muốn ra sớm nộp <b>5.000.000 ₫</b> (vào Hũ
-                    Nghỉ dưỡng) hoặc dùng <b>Vé Ra Tù</b>; hết 3 lượt bắt buộc
-                    nộp <b>5.000.000 ₫</b>.
+                    • <b>Vào tù:</b> Muốn ra sớm nộp <b>5 Tr</b> (vào Hũ Nghỉ
+                    dưỡng) hoặc dùng <b>Vé Ra Tù</b>; hết 3 lượt bắt buộc nộp{" "}
+                    <b>5 Tr</b>.
                   </p>
                   <p className="text-amber-300">
-                    • Khi chủ đất đang ở trong tù, người khác đi vào đất của họ{" "}
-                    <b>không cần trả tiền thuê</b>!
+                    • Khi chủ đất ở tù, người khác đi vào đất được{" "}
+                    <b>miễn tiền thuê</b>!
                   </p>
                 </div>
               )}
@@ -1579,8 +1741,8 @@ export default function Board({
                     &ldquo;Bạn đã chạy quá nhanh nhưng phải chịu thôi...!&rdquo;
                   </p>
                   <p className="text-[11px] text-gray-300">
-                    Đạp trúng ô này sẽ bị áp giải ngay lập tức vào khu giam giữ{" "}
-                    <b>NHÀ TÙ</b> (không được nhận tiền qua ô Bắt Đầu).
+                    Đạp trúng ô này sẽ bị áp giải ngay vào khu giam giữ{" "}
+                    <b>NHÀ TÙ</b>.
                   </p>
                 </div>
               )}
@@ -1594,10 +1756,8 @@ export default function Board({
                     </b>
                   </p>
                   <p>
-                    • Mọi khoản thuế (như Thuế TNCN -10%) và tiền phạt nộp Ngân
-                    hàng đều gom vào đây. Ai bước vào ô này sẽ{" "}
-                    <b>lấy trọn toàn bộ Hũ tiền</b>, tự hủy hành động, nghỉ 1
-                    lượt và tự chuyển lượt!
+                    • Ai bước vào ô này sẽ <b>lấy trọn toàn bộ Hũ tiền</b>, hủy
+                    hành động, nghỉ 1 lượt và tự chuyển lượt!
                   </p>
                 </div>
               )}
@@ -1618,9 +1778,14 @@ export default function Board({
                       selectedProp.houses < 5 && (
                         <button
                           onClick={() => onBuildHouse?.(selectedTile.id)}
-                          className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500"
+                          className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500"
                         >
-                          + Xây nhà
+                          {selectedProp.houses === 4 ? (
+                            <HotelSolidIcon className="h-3.5 w-3.5" />
+                          ) : (
+                            <HouseSolidIcon className="h-3.5 w-3.5" />
+                          )}
+                          <span>+ Nâng cấp</span>
                         </button>
                       )}
                     {selectedTile.type === "property" &&
@@ -1629,7 +1794,7 @@ export default function Board({
                           onClick={() => onSellHouse?.(selectedTile.id)}
                           className="rounded-xl bg-amber-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-500"
                         >
-                          - Bán nhà
+                          - Bán cấp
                         </button>
                       )}
                     {gameState.rules.mortgage &&
@@ -1661,7 +1826,12 @@ export default function Board({
           /* 4. Màn hình Chiến thắng */
           <div className="relative z-20 space-y-4">
             <div className="mx-auto flex justify-center">
-              <PlayerAvatar color={winner.color} size="xl" glow />
+              <PlayerAvatar
+                color={winner.color}
+                avatar={winner.avatar}
+                size="xl"
+                glow
+              />
             </div>
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-amber-400/20 border border-amber-300/50">
               <Trophy className="h-8 w-8 text-amber-300 drop-shadow-[0_0_12px_rgba(251,191,36,0.8)]" />
@@ -1689,15 +1859,14 @@ export default function Board({
         ) : currentPlayer && gameState ? (
           /* 5. TRUNG TÂM TRẬN ĐẤU */
           <div className="relative z-20 flex h-full w-full max-w-lg flex-col items-center justify-center space-y-2">
-            {/* Hũ Nghỉ dưỡng + Đồng hồ 3 phút */}
             <div className="flex flex-wrap items-center justify-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-950/50 px-3 py-0.5 text-[11px] font-bold text-emerald-300">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-950/60 px-3 py-0.5 text-[11px] font-bold text-emerald-300">
                 <Palmtree className="h-3.5 w-3.5 text-emerald-300" />
                 Hũ Nghỉ dưỡng: {formatVNDFull(gameState.vacationPot)}
               </span>
               {msRemaining !== null && !currentPlayer.isBot && (
                 <span
-                  className={`inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[11px] font-mono font-bold ${
+                  className={`inline-flex items-center gap-1 rounded-full border border-white/10 bg-black/35 px-2.5 py-0.5 text-[11px] font-mono font-bold ${
                     msRemaining < 30_000
                       ? "text-rose-400 animate-pulse"
                       : "text-purple-200"
@@ -1709,7 +1878,7 @@ export default function Board({
               )}
             </div>
 
-            {/* ĐĨA ĐEN VIỀN HOA VĂN VÀNG + XÚC XẮC ĐỎ PHA LÊ + BÁT SỨ TRẮNG */}
+            {/* ĐĨA ĐEN HOA VĂN CHÌM + XÚC XẮC BO TRÒN + BÁT ĐỎ SƠN MÀI VIỀN VÀNG */}
             <DiceBowlArena
               dice={trueDice}
               spinCount={diceSpinCount}
@@ -1732,7 +1901,6 @@ export default function Board({
               onManualOpenComplete={handleManualOpenComplete}
             />
 
-            {/* Thanh thời gian mảnh */}
             {msRemaining !== null && !currentPlayer.isBot && (
               <div className="h-1 w-44 overflow-hidden rounded-full bg-white/10">
                 <div
@@ -1744,18 +1912,15 @@ export default function Board({
               </div>
             )}
 
-            {/* CÁC NÚT HÀNH ĐỘNG (Khi đang nhảy từng ô "moving" thì đợi đi xong mới hiện nút & ghi lịch sử!) */}
-            {gameState.turnPhase === "moving" ? (
-              <div className="flex items-center justify-center gap-2 py-1 text-xs sm:text-sm font-bold text-amber-200">
-                <PlayerAvatar color={currentPlayer.color} size="xs" glow />
-                <span>
-                  {currentPlayer.name} đang di chuyển ({trueDice[0]} +{" "}
-                  {trueDice[1]} = {trueDice[0] + trueDice[1]})...
-                </span>
-              </div>
-            ) : !canControl ? (
-              <div className="flex items-center justify-center gap-2 py-0.5 text-sm font-bold text-white">
-                <PlayerAvatar color={currentPlayer.color} size="xs" glow />
+            {/* CÁC NÚT HÀNH ĐỘNG (Gọn mượt như video mẫu!) */}
+            {gameState.turnPhase === "moving" || !canControl ? (
+              <div className="flex items-center justify-center gap-2 py-1 text-sm font-bold">
+                <PlayerAvatar
+                  color={currentPlayer.color}
+                  avatar={currentPlayer.avatar}
+                  size="xs"
+                  glow
+                />
                 <span>{currentPlayer.name} đang chơi...</span>
               </div>
             ) : (
@@ -1847,7 +2012,7 @@ export default function Board({
                       }
                       className="flex items-center gap-1.5 rounded-xl bg-[#7c4dff] px-5 py-2 text-xs sm:text-sm font-extrabold text-white shadow-[0_8px_25px_rgba(124,77,255,0.5)] hover:bg-[#8d62ff] disabled:opacity-35 active:scale-95 transition"
                     >
-                      <Home className="h-4 w-4" /> Mua{" "}
+                      <HouseSolidIcon className="h-4 w-4" /> Mua{" "}
                       {formatVNDShort(standingTile.price || 0)}
                     </button>
                   </div>
@@ -1858,7 +2023,7 @@ export default function Board({
                     {currentPlayer.money < 0 ? (
                       <p className="rounded-xl bg-rose-950/70 px-3.5 py-2 text-xs font-bold text-rose-300">
                         Đang âm {formatVNDFull(currentPlayer.money)}! Hãy bán
-                        nhà/cầm cố hoặc tuyên bố phá sản.
+                        nhà/cầm cố hoặc bấm &ldquo;Tôi là thằng thất bại&rdquo;.
                       </p>
                     ) : (
                       <button
@@ -1879,48 +2044,38 @@ export default function Board({
               </div>
             )}
 
-            {/* LỊCH SỬ CHƠI GIỮA BÀN CỜ DƯỚI BÁT XÚC XẮC + BÔI ĐEN COPY */}
-            <div className="relative w-full max-w-md pt-0.5 select-text cursor-text">
-              <div className="mb-0.5 flex items-center justify-end pr-1">
-                <button
-                  type="button"
-                  onClick={handleCopyAllLogs}
-                  className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-semibold text-[#8c7fb0] hover:bg-white/5 hover:text-white transition select-none"
-                >
-                  {copiedLogs ? (
-                    <>
-                      <Check className="h-3 w-3 text-emerald-400" /> Đã copy lịch
-                      sử
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3 w-3" /> Copy lịch sử
-                    </>
-                  )}
-                </button>
-              </div>
-
-              <div className="max-h-32 sm:max-h-36 overflow-y-auto px-2 space-y-1 text-center text-xs">
-                {gameState.logs.map((log, idx) => (
+            {/* LỊCH SỬ CHƠI MƯỢT NHƯ VIDEO MẪU (Đã xóa nút Copy lịch sử, trượt mượt & mờ dần ở đáy!) */}
+            <div
+              style={{
+                maskImage:
+                  "linear-gradient(to bottom, rgba(0,0,0,1) 58%, rgba(0,0,0,0) 100%)",
+                WebkitMaskImage:
+                  "linear-gradient(to bottom, rgba(0,0,0,1) 58%, rgba(0,0,0,0) 100%)",
+              }}
+              className="relative w-full max-w-md pt-1 select-none"
+            >
+              <div className="max-h-32 sm:max-h-36 overflow-y-auto px-2 pb-4 space-y-1 text-center text-xs">
+                {gameState.logs.slice(0, 14).map((log, idx) => (
                   <div
                     key={log.id}
                     style={{
-                      opacity: idx > 7 ? 0.5 : idx > 4 ? 0.75 : 1,
+                      opacity: Math.max(0.22, 1 - idx * 0.085),
                     }}
-                    className={`leading-relaxed transition-opacity ${
+                    className={`animate-log-smooth leading-relaxed transition-all duration-300 ${
                       log.tone === "good"
-                        ? "text-emerald-300"
+                        ? "text-emerald-400 font-medium"
                         : log.tone === "bad"
-                        ? "text-rose-300"
+                        ? "text-rose-400 font-medium"
                         : log.tone === "special"
-                        ? "text-purple-200 font-semibold"
-                        : "text-[#c4b8e3]"
+                        ? "text-amber-300 font-semibold"
+                        : "opacity-90"
                     }`}
                   >
                     {log.playerName && log.playerColor && (
-                      <span className="mr-1.5 inline-flex items-center gap-1 align-middle font-bold text-white">
+                      <span className="mr-1 inline-flex items-center gap-1 align-middle font-extrabold">
                         <PlayerAvatar
                           color={log.playerColor}
+                          avatar={log.playerAvatar}
                           size="xs"
                           className="inline-flex scale-90"
                         />
@@ -1929,9 +2084,10 @@ export default function Board({
                     )}
                     <span className="align-middle">{log.text}</span>
                     {log.targetName && log.targetColor && (
-                      <span className="ml-1.5 inline-flex items-center gap-1 align-middle font-bold text-white">
+                      <span className="ml-1 inline-flex items-center gap-1 align-middle font-extrabold">
                         <PlayerAvatar
                           color={log.targetColor}
+                          avatar={log.targetAvatar}
                           size="xs"
                           className="inline-flex scale-90"
                         />
@@ -1946,7 +2102,12 @@ export default function Board({
         ) : (
           /* 6. MÀN HÌNH CHỜ LOBBY GIỮA BÀN CỜ */
           <div className="relative z-20 flex flex-col items-center space-y-4 select-text">
-            <DicePair3D dice={[1, 1]} spinCount={0} sizePx={86} skin={diceSkin} />
+            <DicePair3D
+              dice={[1, 1]}
+              spinCount={0}
+              sizePx={84}
+              skin={diceSkin}
+            />
 
             <div className="inline-flex items-center gap-1.5 rounded-full border border-purple-400/30 bg-purple-950/35 px-3.5 py-1 text-xs font-bold text-purple-200">
               <span>
@@ -1955,22 +2116,27 @@ export default function Board({
             </div>
 
             {hostLobbyPlayer ? (
-              <div className="flex flex-wrap items-center justify-center gap-2 text-sm sm:text-base text-gray-200">
+              <div className="flex flex-wrap items-center justify-center gap-2 text-sm sm:text-base">
                 <span>Đang chờ</span>
-                <span className="inline-flex items-center gap-1.5 font-extrabold text-white">
-                  <PlayerAvatar color={hostLobbyPlayer.color} size="xs" glow />
+                <span className="inline-flex items-center gap-1.5 font-extrabold">
+                  <PlayerAvatar
+                    color={hostLobbyPlayer.color}
+                    avatar={hostLobbyPlayer.avatar}
+                    size="xs"
+                    glow
+                  />
                   {hostLobbyPlayer.name}
                 </span>
                 <span>bắt đầu ván đấu...</span>
               </div>
             ) : (
-              <p className="text-sm text-gray-300">
-                Bản đồ: <b className="text-white">{map.name}</b>
+              <p className="text-sm">
+                Bản đồ: <b>{map.name}</b>
               </p>
             )}
 
             {lobbyPlayers.length > 0 && (
-              <div className="space-y-1.5 text-xs text-[#b8acd8] cursor-text">
+              <div className="space-y-1.5 text-xs opacity-85">
                 {[...lobbyPlayers].reverse().map((p) => (
                   <div
                     key={p.id}
@@ -1978,15 +2144,16 @@ export default function Board({
                   >
                     <PlayerAvatar
                       color={p.color}
+                      avatar={p.avatar}
                       size="xs"
                       className="scale-90"
                     />
-                    <b className="text-white">{p.name}</b>
+                    <b>{p.name}</b>
                     <span>đã tham gia bàn chơi</span>
                   </div>
                 ))}
                 {roomId && (
-                  <div className="pt-1 text-[11px] text-[#7c709e]">
+                  <div className="pt-1 text-[11px] opacity-65">
                     Joined room #{roomId}
                   </div>
                 )}
@@ -1996,21 +2163,22 @@ export default function Board({
         )}
       </div>
 
-      {/* LÃNH ĐỊA TỬ CHIẾN TÀI XỈU 1V1 (KIỂU ULTI ISO VALORANT) */}
+      {/* LÃNH ĐỊA TỬ CHIẾN TÀI XỈU 1V1 */}
       {gameState?.turnPhase === "duel" && gameState.taiXiuDuel && (
         <TaiXiuDuelArena
           gameState={gameState}
           myId={myId}
           diceSkin={diceSkin}
-          onSelectTarget={(tid) => onSelectDuelTarget?.(tid)}
+          onSelectTarget={(dealerId) => onSelectDuelTarget?.(dealerId)}
           onSubmitChoice={(ch) => onSubmitDuelChoice?.(ch)}
+          onRevealBowl={() => onRevealDuelBowl?.()}
           onCloseDuel={() => onCloseDuel?.()}
         />
       )}
 
-      {/* LỚP PHỦ CHỌN NHÂN VẬT TRƯỚC KHI VÀO BÀN */}
+      {/* LỚP PHỦ CHỌN NHÂN VẬT & AVATAR TRƯỚC KHI VÀO BÀN */}
       {preGameOverlay && (
-        <div className="absolute inset-0 z-40 flex items-center justify-center rounded-2xl bg-[#110c1d]/78 p-4 backdrop-blur-md">
+        <div className="absolute inset-0 z-40 flex items-center justify-center rounded-2xl bg-[#110c1d]/80 p-4 backdrop-blur-md">
           {preGameOverlay}
         </div>
       )}

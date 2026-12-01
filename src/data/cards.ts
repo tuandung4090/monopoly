@@ -9,7 +9,7 @@ export const CHANCE_CARDS: Card[] = [
     deck: "chance",
     title: "TÀI XỈU NGAY!",
     description:
-      "Khai mở Lãnh Địa Tử Chiến 1v1! Bạn làm Nhà Cái và được chỉ định 1 người chơi bất kỳ vào sới 3 xúc xắc (cược bắt buộc 5 Triệu ₫: đối thủ chọn Tài / Xỉu / Bão).",
+      "Khai mở Lãnh Địa Tử Chiến 1v1! Chọn 1 đối thủ làm Nhà Cái (cược 5 Triệu ₫) — bạn được quyền đặt TÀI / XỈU / BÃO và tự tay nặn mở bát 3 xúc xắc!",
     image:
       "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1c/6sided_dice_%28cropped%29.jpg/500px-6sided_dice_%28cropped%29.jpg",
     effect: { type: "tai_xiu_duel", stake: 5 * M },
@@ -46,7 +46,7 @@ export const CHANCE_CARDS: Card[] = [
     deck: "chance",
     title: "TÀI XỈU NGAY!",
     description:
-      "Lãnh Địa Quyết Đấu 1v1 mở ra! Bạn làm Nhà Cái, kéo 1 đối thủ vào sới 3 xúc xắc đấu cược bắt buộc 5 Triệu ₫!",
+      "Lãnh Địa Quyết Đấu 1v1 mở ra! Chỉ định 1 đối thủ làm Nhà Cái, bạn trực tiếp chọn cửa TÀI / XỈU / BÃO và mở bát 3 xúc xắc (cược 5 Triệu ₫)!",
     image:
       "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1c/6sided_dice_%28cropped%29.jpg/500px-6sided_dice_%28cropped%29.jpg",
     effect: { type: "tai_xiu_duel", stake: 5 * M },

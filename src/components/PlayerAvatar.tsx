@@ -4,6 +4,7 @@ import React from "react";
 
 interface PlayerAvatarProps {
   color: string;
+  avatar?: string | null;
   size?: "xs" | "sm" | "md" | "lg" | "xl";
   glow?: boolean;
   speaking?: boolean;
@@ -12,6 +13,7 @@ interface PlayerAvatarProps {
 
 export default function PlayerAvatar({
   color,
+  avatar,
   size = "md",
   glow = false,
   speaking = false,
@@ -44,30 +46,57 @@ export default function PlayerAvatar({
   const shadowStyle = speaking
     ? `0 0 0 3px #10b981, 0 0 24px ${color}, 0 0 36px #10b981aa`
     : glow
-    ? `0 0 0 2px rgba(255,255,255,0.9), 0 0 24px ${color}, 0 0 42px ${color}99`
-    : `0 0 12px ${color}66`;
+    ? `0 0 0 2.5px ${color}, 0 0 0 4px rgba(255,255,255,0.65), 0 0 24px ${color}`
+    : `0 0 0 2px ${color}, 0 0 12px ${color}66`;
+
+  if (avatar) {
+    return (
+      <div
+        style={{
+          backgroundColor: color,
+          boxShadow: shadowStyle,
+        }}
+        className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full transition-all duration-300 ${sizeClasses} ${
+          speaking ? "scale-110" : ""
+        } ${className}`}
+      >
+        <img
+          src={avatar}
+          alt=""
+          className="h-full w-full rounded-full object-cover"
+        />
+      </div>
+    );
+  }
 
   return (
     <div
       style={{
         backgroundColor: color,
-        boxShadow: shadowStyle,
+        boxShadow: speaking
+          ? `0 0 0 3px #10b981, 0 0 24px ${color}, 0 0 36px #10b981aa`
+          : glow
+          ? `0 0 0 2px rgba(255,255,255,0.9), 0 0 24px ${color}, 0 0 42px ${color}99`
+          : `0 0 12px ${color}66`,
       }}
       className={`relative inline-flex shrink-0 items-center justify-center rounded-full transition-all duration-300 ${sizeClasses} ${
         speaking ? "scale-110" : ""
       } ${className}`}
     >
-      {/* Đôi mắt nhân vật đặc trưng */}
       <div className="flex items-center justify-center gap-[2px] translate-y-[1px]">
         <span
           className={`flex items-center justify-center rounded-full bg-white shadow-inner ${eyeSize}`}
         >
-          <span className={`rounded-full bg-[#120d1d] translate-x-[0.5px] ${pupilSize}`} />
+          <span
+            className={`rounded-full bg-[#120d1d] translate-x-[0.5px] ${pupilSize}`}
+          />
         </span>
         <span
           className={`flex items-center justify-center rounded-full bg-white shadow-inner ${eyeSize}`}
         >
-          <span className={`rounded-full bg-[#120d1d] translate-x-[0.5px] ${pupilSize}`} />
+          <span
+            className={`rounded-full bg-[#120d1d] translate-x-[0.5px] ${pupilSize}`}
+          />
         </span>
       </div>
     </div>

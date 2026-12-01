@@ -1,6 +1,6 @@
 import { MAPS } from "@/data/maps";
 import { CHANCE_CARDS, TREASURE_CARDS } from "@/data/cards";
-import { formatVNDFull } from "@/lib/format";
+import { formatVNDFull, formatVNDShort } from "@/lib/format";
 import {
   Card,
   GameMap,
@@ -36,7 +36,7 @@ export const PLAYER_COLORS = [
   "#8b5cf6", // Tím Hoàng gia
 ];
 
-// Tính gợi ý số tiền khởi điểm hợp lý theo độ lớn bản đồ & giá ô đất đắt nhất
+// Gợi ý tiền khởi điểm trước khi bắt đầu = GẤP 1,5 LẦN GIÁ Ô ĐẤT CAO NHẤT CỦA MAP!
 export function getRecommendedStartingCash(map: GameMap): {
   recommended: number;
   recommendedTr: number;
@@ -45,29 +45,21 @@ export function getRecommendedStartingCash(map: GameMap): {
   multiplierText: string;
 } {
   let maxTile: Tile | null = null;
-  let buyableCount = 0;
   for (const t of map.tiles) {
-    if (t.price) {
-      buyableCount++;
-      if (!maxTile || t.price > (maxTile.price || 0)) {
-        maxTile = t;
-      }
+    if (t.price && (!maxTile || t.price > (maxTile.price || 0))) {
+      maxTile = t;
     }
   }
   const maxPrice = maxTile?.price || 40_000_000;
-  // Bản đồ 40 ô chuẩn gấp ~3.75 lần ô đắt nhất (VD: 40Tr -> 150Tr); bản đồ càng nhiều đất (44..60 ô) tăng hệ số lên ~4.2x..5.7x
-  const factor = 3.75 + Math.max(0, buyableCount - 28) * 0.075;
-  const rawTr = Math.round((maxPrice * factor) / 10_000_000) * 10;
-  const recommendedTr = Math.max(100, rawTr);
+  const recommendedTr = Math.max(10, Math.round((maxPrice * 1.5) / 1_000_000));
   const recommended = recommendedTr * 1_000_000;
-  const actualMult = (recommended / maxPrice).toFixed(1);
 
   return {
     recommended,
     recommendedTr,
     maxTileName: maxTile?.name || "Đô thị trung tâm",
     maxTilePrice: maxPrice,
-    multiplierText: `gấp ~${actualMult} lần ô đắt nhất (${maxTile?.name || ""})`,
+    multiplierText: `gấp 1,5 lần ô đắt nhất (${maxTile?.name || ""}: ${formatVNDShort(maxPrice)})`,
   };
 }
 
@@ -84,8 +76,8 @@ function addLog(
   logs: LogEntry[],
   text: string,
   tone: LogEntry["tone"] = "info",
-  actor?: Pick<Player, "id" | "name" | "color"> | null,
-  target?: Pick<Player, "name" | "color"> | null
+  actor?: Pick<Player, "id" | "name" | "color" | "avatar"> | null,
+  target?: Pick<Player, "name" | "color" | "avatar"> | null
 ): LogEntry[] {
   const entry: LogEntry = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -96,12 +88,14 @@ function addLog(
           playerId: actor.id,
           playerName: actor.name,
           playerColor: actor.color,
+          playerAvatar: actor.avatar || null,
         }
       : {}),
     ...(target
       ? {
           targetName: target.name,
           targetColor: target.color,
+          targetAvatar: target.avatar || null,
         }
       : {}),
   };
@@ -114,6 +108,57 @@ function cloneState(state: GameState): GameState {
 
 function nextDeadline(): number {
   return Date.now() + TURN_LIMIT_MS;
+}
+
+// Kiểm tra xem người chơi có vừa hoàn thành ĐỦ BỘ MÀU (đặc biệt bộ 3 ô màu / full nhóm màu) không để phát hiệu ứng chúc mừng & soi sáng!
+function recordNewlyCompletedSet(
+  prevProperties: Record<number, PropertyState>,
+  state: GameState,
+  map: GameMap,
+  owner: Player,
+  candidateTileIds: number[]
+): void {
+  const checkedGroups = new Set<string>();
+  for (const tid of candidateTileIds) {
+    const tile = map.tiles[tid];
+    if (!tile || tile.type !== "property" || !tile.group) continue;
+    if (checkedGroups.has(tile.group)) continue;
+    checkedGroups.add(tile.group);
+
+    const groupTiles = map.tiles.filter(
+      (t) => t.type === "property" && t.group === tile.group
+    );
+    if (groupTiles.length < 2) continue;
+
+    const ownedBefore = groupTiles.every(
+      (t) => prevProperties[t.id]?.ownerId === owner.id
+    );
+    const ownedNow = groupTiles.every(
+      (t) => state.properties[t.id]?.ownerId === owner.id
+    );
+
+    if (!ownedBefore && ownedNow) {
+      state.lastFullSet = {
+        id: `full_${Date.now()}_${tile.group}`,
+        playerId: owner.id,
+        playerName: owner.name,
+        playerColor: owner.color,
+        playerAvatar: owner.avatar || null,
+        group: tile.group,
+        groupColor: tile.color || owner.color,
+        tileIds: groupTiles.map((t) => t.id),
+        tileNames: groupTiles.map((t) => t.name),
+      };
+      state.lastEvent = "win";
+      state.logs = addLog(
+        state.logs,
+        `đã gom ĐỦ BỘ ĐẤT (${groupTiles.map((t) => t.name).join(" • ")})! Mở khóa Xây Nhà & x2 Tiền Thuê!`,
+        "special",
+        owner
+      );
+      break;
+    }
+  }
 }
 
 function advanceToNextPlayer(state: GameState): GameState {
@@ -138,7 +183,7 @@ function advanceToNextPlayer(state: GameState): GameState {
       candidate.vacationTurns = Math.max(0, (candidate.vacationTurns || 0) - 1);
       state.logs = addLog(
         state.logs,
-        `đang nghỉ dưỡng nên mất 1 lượt — tự động nhường lượt sang người kế tiếp!`,
+        `đang nghỉ dưỡng nên mất 1 lượt`,
         "info",
         candidate
       );
@@ -164,12 +209,19 @@ function advanceToNextPlayer(state: GameState): GameState {
 export function createInitialGameState(
   mapId: string,
   rules: GameRules,
-  playerConfigs: { id?: string; name: string; color: string; isBot?: boolean }[]
+  playerConfigs: {
+    id?: string;
+    name: string;
+    color: string;
+    avatar?: string | null;
+    isBot?: boolean;
+  }[]
 ): GameState {
   let players: Player[] = playerConfigs.map((cfg, idx) => ({
     id: cfg.id || `p-${idx + 1}`,
     name: cfg.name.trim() || `Người chơi ${idx + 1}`,
     color: cfg.color,
+    avatar: cfg.avatar || null,
     money: rules.startingCash,
     position: 0,
     inPrison: false,
@@ -218,6 +270,8 @@ export function createInitialGameState(
     lastMove: null,
     pendingMove: null,
     lastPurchased: null,
+    lastFullSet: null,
+    lastDefeat: null,
   };
 }
 
@@ -363,7 +417,7 @@ function resolveLanding(state: GameState, diceSum: number): GameState {
       state.lastEvent = "coin";
       state.logs = addLog(
         state.logs,
-        `bước vào Trạm Nghỉ Dưỡng lấy trọn Hũ thưởng +${formatVNDFull(pot)}! (Nghỉ 1 lượt & tự chuyển lượt)`,
+        `nhận trọn Hũ Nghỉ Dưỡng +${formatVNDFull(pot)} (nghỉ 1 lượt)`,
         "good",
         player
       );
@@ -371,7 +425,7 @@ function resolveLanding(state: GameState, diceSum: number): GameState {
       state.lastEvent = "turn";
       state.logs = addLog(
         state.logs,
-        `vào Trạm Nghỉ Dưỡng! (Hủy hành động, nghỉ 1 lượt & tự chuyển sang người kế tiếp)`,
+        `vào Trạm Nghỉ Dưỡng (nghỉ 1 lượt)`,
         "info",
         player
       );
@@ -394,7 +448,7 @@ function resolveLanding(state: GameState, diceSum: number): GameState {
       state.lastEvent = "rent";
       state.logs = addLog(
         state.logs,
-        `nộp ${tile.name} (-${tile.taxPercent}% tài khoản = -${formatVNDFull(fee)}) → bỏ vào Hũ Nghỉ dưỡng`,
+        `nộp ${tile.name} (-${tile.taxPercent}% = -${formatVNDFull(fee)})`,
         "bad",
         player
       );
@@ -405,7 +459,7 @@ function resolveLanding(state: GameState, diceSum: number): GameState {
       state.lastEvent = "rent";
       state.logs = addLog(
         state.logs,
-        `nộp ${tile.name} -${formatVNDFull(fee)} → bỏ vào Hũ Nghỉ dưỡng`,
+        `nộp ${tile.name} -${formatVNDFull(fee)}`,
         "bad",
         player
       );
@@ -414,7 +468,7 @@ function resolveLanding(state: GameState, diceSum: number): GameState {
     return state;
   }
 
-  // RÚT THẺ THEO ĐÚNG THỨ TỰ TUẦN TỰ (KHÍ VẬN & CƠ HỘI ĐỀU LẦN LƯỢT TỪ ĐẦU ĐẾN CUỐI BỘ!)
+  // RÚT THẺ THEO ĐÚNG THỨ TỰ TUẦN TỰ
   if (tile.type === "chance" || tile.type === "treasure") {
     const isChance = tile.type === "chance";
     const deck = isChance ? CHANCE_CARDS : TREASURE_CARDS;
@@ -432,7 +486,7 @@ function resolveLanding(state: GameState, diceSum: number): GameState {
     state.activeCard = card;
     state.logs = addLog(
       state.logs,
-      `rút ${isChance ? "Thẻ Cơ Hội" : "Rương Khí Vận"} #${(seqIdx % deck.length) + 1}: "${card.title}" — ${card.description}`,
+      `nhận ${isChance ? "Thẻ Cơ Hội" : "Rương Khí Vận"}: ${card.title} — ${card.description}`,
       "special",
       player
     );
@@ -459,7 +513,7 @@ function resolveLanding(state: GameState, diceSum: number): GameState {
     if (owner?.inPrison) {
       state.logs = addLog(
         state.logs,
-        `đến ${tile.name} — miễn trả tiền thuê vì chủ đất đang ở trong tù`,
+        `được miễn tiền thuê ${tile.name} (chủ đất đang ở tù)`,
         "info",
         player,
         owner
@@ -483,7 +537,7 @@ function resolveLanding(state: GameState, diceSum: number): GameState {
     } else if (prop.mortgaged) {
       state.logs = addLog(
         state.logs,
-        `đến ${tile.name} (đang cầm cố, miễn tiền thuê)`,
+        `được miễn tiền thuê ${tile.name} (đang cầm cố)`,
         "info",
         player
       );
@@ -508,7 +562,7 @@ function applyCardEffect(
   const ef = card.effect;
   state.turnDeadline = nextDeadline();
 
-  // LÁ CƠ HỘI ĐẶC BIỆT: "TÀI XỈU NGAY!" — KÉO 1 ĐỐI THỦ VÀO LÃNH ĐỊA TỬ CHIẾN 1V1 (KIỂU ULTI ISO VALORANT)
+  // LÁ CƠ HỘI ĐẶC BIỆT: "TÀI XỈU NGAY!" (ĐỔI VAI: Người vào ô Cơ Hội được chọn cửa Tài/Xỉu/Bão & tự mở bát!)
   if (ef.type === "tai_xiu_duel") {
     const opponents = state.players.filter(
       (p) => !p.bankrupt && p.id !== player.id
@@ -520,25 +574,25 @@ function applyCardEffect(
     state.activeCard = null;
     state.turnPhase = "duel";
     state.lastEvent = "trade";
-    const autoTarget = opponents.length === 1 ? opponents[0] : null;
+    const autoDealer = opponents.length === 1 ? opponents[0] : null;
     state.taiXiuDuel = {
       id: `duel_${Date.now().toString(36)}`,
-      dealerId: player.id,
-      targetId: autoTarget ? autoTarget.id : null,
+      challengerId: player.id,
+      dealerId: autoDealer ? autoDealer.id : null,
       stake: ef.stake || TAI_XIU_STAKE,
-      stage: autoTarget ? "pick_choice" : "select_target",
+      stage: autoDealer ? "pick_choice" : "select_target",
       choice: null,
       dice: null,
       outcome: null,
       winnerId: null,
     };
-    if (autoTarget) {
+    if (autoDealer) {
       state.logs = addLog(
         state.logs,
-        `khai mở Lãnh Địa TÀI XỈU 1v1 — cưỡng chế kéo đối thủ vào sới cược ${formatVNDFull(ef.stake || TAI_XIU_STAKE)}:`,
+        `mở Lãnh Địa TÀI XỈU 1v1 (cược ${formatVNDFull(ef.stake || TAI_XIU_STAKE)}) — chỉ định làm Nhà Cái:`,
         "special",
         player,
-        autoTarget
+        autoDealer
       );
     }
     return state;
@@ -556,12 +610,6 @@ function applyCardEffect(
     if (ef.amount < 0) {
       const bankFee = Math.abs(ef.amount);
       state.vacationPot += bankFee;
-      state.logs = addLog(
-        state.logs,
-        `nộp ${formatVNDFull(bankFee)} cho Ngân hàng → bỏ vào Hũ Nghỉ dưỡng`,
-        "bad",
-        player
-      );
     }
     state.lastEvent = ef.amount >= 0 ? "coin" : "bad";
     state.turnPhase = "end";
@@ -607,7 +655,7 @@ function applyCardEffect(
       state.lastEvent = "rent";
       state.logs = addLog(
         state.logs,
-        `trả phí bảo trì nhà đất -${formatVNDFull(fee)} → bỏ vào Hũ Nghỉ dưỡng`,
+        `nộp phí bảo trì nhà đất -${formatVNDFull(fee)}`,
         "bad",
         player
       );
@@ -672,12 +720,12 @@ function applyCardEffect(
   return state;
 }
 
-// ==================== LÃNH ĐỊA TỬ CHIẾN TÀI XỈU 1V1 (KIỂU ULTI ISO VALORANT) ====================
+// ==================== LÃNH ĐỊA TỬ CHIẾN TÀI XỈU 1V1 (NGƯỜI ĐẠP TRÚNG ĐẶT CỬA & MỞ BÁT!) ====================
 
 export function selectTaiXiuTarget(
   prev: GameState,
   actorId: string,
-  targetId: string
+  dealerId: string
 ): GameState {
   if (
     prev.phase !== "playing" ||
@@ -687,23 +735,24 @@ export function selectTaiXiuTarget(
   ) {
     return prev;
   }
-  if (prev.taiXiuDuel.dealerId !== actorId || actorId === targetId) return prev;
+  if (prev.taiXiuDuel.challengerId !== actorId || actorId === dealerId)
+    return prev;
 
   const state = cloneState(prev);
-  const dealer = state.players.find((p) => p.id === actorId && !p.bankrupt);
-  const target = state.players.find((p) => p.id === targetId && !p.bankrupt);
-  if (!dealer || !target || !state.taiXiuDuel) return prev;
+  const challenger = state.players.find((p) => p.id === actorId && !p.bankrupt);
+  const dealer = state.players.find((p) => p.id === dealerId && !p.bankrupt);
+  if (!challenger || !dealer || !state.taiXiuDuel) return prev;
 
-  state.taiXiuDuel.targetId = target.id;
+  state.taiXiuDuel.dealerId = dealer.id;
   state.taiXiuDuel.stage = "pick_choice";
   state.turnDeadline = nextDeadline();
   state.lastEvent = "jail";
   state.logs = addLog(
     state.logs,
-    `tung Lãnh Địa TÀI XỈU 1v1 — cưỡng chế kéo đối thủ vào sới cược ${formatVNDFull(state.taiXiuDuel.stake)}:`,
+    `kéo vào Lãnh Địa TÀI XỈU 1v1 làm Nhà Cái (cược ${formatVNDFull(state.taiXiuDuel.stake)}):`,
     "special",
-    dealer,
-    target
+    challenger,
+    dealer
   );
   return state;
 }
@@ -714,6 +763,7 @@ function choiceLabelVN(c: TaiXiuChoice): string {
   return "BÃO (Bộ ba)";
 }
 
+// Bước 2: Người vào ô Cơ Hội (Challenger) chọn TÀI / XỈU / BÃO -> lắc 3 xúc xắc và ÚP BÁT chờ nặn mở bát!
 export function submitTaiXiuChoice(
   prev: GameState,
   actorId: string,
@@ -727,13 +777,13 @@ export function submitTaiXiuChoice(
   ) {
     return prev;
   }
-  if (prev.taiXiuDuel.targetId !== actorId) return prev;
+  if (prev.taiXiuDuel.challengerId !== actorId) return prev;
 
   const state = cloneState(prev);
   const duel = state.taiXiuDuel!;
+  const challenger = state.players.find((p) => p.id === duel.challengerId);
   const dealer = state.players.find((p) => p.id === duel.dealerId);
-  const target = state.players.find((p) => p.id === duel.targetId);
-  if (!dealer || !target) return prev;
+  if (!challenger || !dealer) return prev;
 
   const d1 = Math.floor(Math.random() * 6) + 1;
   const d2 = Math.floor(Math.random() * 6) + 1;
@@ -742,40 +792,66 @@ export function submitTaiXiuChoice(
   const isBao = d1 === d2 && d2 === d3;
   const outcome: TaiXiuChoice = isBao ? "bao" : sum >= 11 ? "tai" : "xiu";
 
-  const stake = duel.stake || TAI_XIU_STAKE;
-  const targetWon = choice === outcome;
+  duel.choice = choice;
+  duel.dice = [d1, d2, d3];
+  duel.outcome = outcome;
+  duel.stage = "squeeze";
+  state.lastEvent = "dice";
+  state.turnDeadline = nextDeadline();
+  return state;
+}
 
-  if (targetWon) {
-    // Người bị cưỡng chế đoán đúng -> thắng +5 Tr từ Nhà Cái!
+// Bước 3: Người chơi (Challenger) nặn / kéo mở bát -> Chốt thắng thua +-5 Triệu ngay khi mở bát!
+export function revealTaiXiuBowl(prev: GameState, actorId?: string): GameState {
+  if (
+    prev.phase !== "playing" ||
+    prev.turnPhase !== "duel" ||
+    !prev.taiXiuDuel ||
+    prev.taiXiuDuel.stage !== "squeeze"
+  ) {
+    return prev;
+  }
+  if (actorId && prev.taiXiuDuel.challengerId !== actorId) return prev;
+
+  const state = cloneState(prev);
+  const duel = state.taiXiuDuel!;
+  const challenger = state.players.find((p) => p.id === duel.challengerId);
+  const dealer = state.players.find((p) => p.id === duel.dealerId);
+  if (!challenger || !dealer || !duel.dice || !duel.choice || !duel.outcome) {
+    return prev;
+  }
+
+  const [d1, d2, d3] = duel.dice;
+  const sum = d1 + d2 + d3;
+  const stake = duel.stake || TAI_XIU_STAKE;
+  const challengerWon = duel.choice === duel.outcome;
+
+  if (challengerWon) {
     dealer.money -= stake;
-    target.money += stake;
-    duel.winnerId = target.id;
+    challenger.money += stake;
+    duel.winnerId = challenger.id;
     state.lastEvent = "win";
     state.logs = addLog(
       state.logs,
-      `chọn ${choiceLabelVN(choice)} → mở 3 xúc xắc [${d1}-${d2}-${d3} = ${sum} • ${choiceLabelVN(outcome)}]: ĐOÁN ĐÚNG! Thắng +${formatVNDFull(stake)} từ Nhà Cái`,
+      `chọn ${choiceLabelVN(duel.choice)} → mở bát ${sum} nút (${choiceLabelVN(duel.outcome)}): THẮNG +${formatVNDFull(stake)} từ Nhà Cái`,
       "good",
-      target,
+      challenger,
       dealer
     );
   } else {
-    // Ra Bão (khi chọn Tài/Xỉu) hoặc ra ngược lựa chọn -> Nhà Cái ăn +5 Tr!
-    target.money -= stake;
+    challenger.money -= stake;
     dealer.money += stake;
     duel.winnerId = dealer.id;
     state.lastEvent = "rent";
     state.logs = addLog(
       state.logs,
-      `(Nhà Cái) thắng sới Tài Xỉu [${d1}-${d2}-${d3} = ${sum} • ${choiceLabelVN(outcome)}] khi đối thủ chọn ${choiceLabelVN(choice)} — thu +${formatVNDFull(stake)} từ`,
-      "good",
-      dealer,
-      target
+      `chọn ${choiceLabelVN(duel.choice)} → mở bát ${sum} nút (${choiceLabelVN(duel.outcome)}): thua -${formatVNDFull(stake)} cho Nhà Cái`,
+      "bad",
+      challenger,
+      dealer
     );
   }
 
-  duel.choice = choice;
-  duel.dice = [d1, d2, d3];
-  duel.outcome = outcome;
   duel.stage = "revealed";
   state.turnDeadline = nextDeadline();
   return state;
@@ -818,8 +894,8 @@ export function removePlayerFromMatch(
 
   if (
     state.taiXiuDuel &&
-    (state.taiXiuDuel.dealerId === player.id ||
-      state.taiXiuDuel.targetId === player.id)
+    (state.taiXiuDuel.challengerId === player.id ||
+      state.taiXiuDuel.dealerId === player.id)
   ) {
     state.taiXiuDuel = null;
     if (state.turnPhase === "duel") state.turnPhase = "end";
@@ -873,7 +949,7 @@ export function payJailFine(prev: GameState): GameState {
   state.turnDeadline = nextDeadline();
   state.logs = addLog(
     state.logs,
-    `nộp ${formatVNDFull(JAIL_FINE)} để ra tù (tiền phạt bỏ vào Hũ Nghỉ dưỡng, lượt sau bắt đầu đi)`,
+    `nộp ${formatVNDFull(JAIL_FINE)} để ra tù`,
     "info",
     player
   );
@@ -901,7 +977,7 @@ export function useJailFreeCard(prev: GameState): GameState {
   state.turnDeadline = nextDeadline();
   state.logs = addLog(
     state.logs,
-    `sử dụng Vé Ra Tù Miễn Phí để mở khóa khỏi Nhà Tù! (Lượt sau bắt đầu đi)`,
+    `dùng Vé Ra Tù Miễn Phí thoát khỏi Nhà Tù`,
     "good",
     player
   );
@@ -929,7 +1005,7 @@ export function waitInPrison(prev: GameState): GameState {
     state.lastEvent = "rent";
     state.logs = addLog(
       state.logs,
-      `đã hết 3 lượt tù — bắt buộc nộp ${formatVNDFull(JAIL_FINE)} vào Hũ Nghỉ dưỡng để ra tù!`,
+      `hết 3 lượt tù — nộp phạt ${formatVNDFull(JAIL_FINE)} để ra tù`,
       "bad",
       player
     );
@@ -940,14 +1016,14 @@ export function waitInPrison(prev: GameState): GameState {
   state.lastEvent = "jail";
   state.logs = addLog(
     state.logs,
-    `ngồi trong tù lượt ${player.prisonTurns}/3 (sau 3 lượt bắt buộc trả ${formatVNDFull(JAIL_FINE)})`,
+    `ở trong tù lượt ${player.prisonTurns}/3`,
     "info",
     player
   );
   return state;
 }
 
-// ==================== DI CHUYỂN 2 BƯỚC: ĐI XONG MỚI TÍNH TIỀN & GHI LỊCH SỬ ====================
+// ==================== DI CHUYỂN 2 BƯỚC: ĐI XONG MỚI TÍNH TIỀN & GHI LỊCH SỬ GỌN MƯỢT ====================
 
 function beginMovementWithDice(
   state: GameState,
@@ -979,7 +1055,7 @@ function beginMovementWithDice(
       state.pendingMove = null;
       state.logs = addLog(
         state.logs,
-        `đổ đôi 3 lần liên tiếp [${d1}-${d2}] → bị bắt VÀO TÙ! ("Bạn đã chạy quá nhanh nhưng phải chịu thôi...!")`,
+        `đổ đôi 3 lần liên tiếp → VÀO TÙ! ("Bạn đã chạy quá nhanh nhưng phải chịu thôi...!")`,
         "bad",
         player
       );
@@ -1032,10 +1108,11 @@ export function completeMovement(prev: GameState): GameState {
 
   player.position = pm.to;
 
+  // GHI LỊCH SỬ GỌN MƯỢT: "người chơi: tung được {tổng}" — BỎ phép cộng và BỎ dòng di chuyển từ đâu đến đâu!
   if (!pm.isCardMove) {
     state.logs = addLog(
       state.logs,
-      `đổ ${pm.d1} + ${pm.d2} = ${pm.steps}${pm.isDouble ? " (ĐÔI!)" : ""} → đến ${map.tiles[pm.to].name}`,
+      `: tung được ${pm.steps}${pm.isDouble ? " (Đôi!)" : ""}`,
       "info",
       player
     );
@@ -1046,7 +1123,7 @@ export function completeMovement(prev: GameState): GameState {
     state.lastEvent = "pass_start";
     state.logs = addLog(
       state.logs,
-      `đến đúng ô BẮT ĐẦU — nhận thưởng rực rỡ +${formatVNDFull(EXACT_START_BONUS)}!`,
+      `đáp đúng ô BẮT ĐẦU +${formatVNDFull(EXACT_START_BONUS)}`,
       "good",
       player
     );
@@ -1058,7 +1135,7 @@ export function completeMovement(prev: GameState): GameState {
     state.lastEvent = "pass_start";
     state.logs = addLog(
       state.logs,
-      `đi qua ô Bắt đầu nhận +${formatVNDFull(PASS_START_BONUS)}`,
+      `qua ô Bắt đầu +${formatVNDFull(PASS_START_BONUS)}`,
       "good",
       player
     );
@@ -1116,6 +1193,7 @@ export function buyCurrentTile(prev: GameState): GameState {
   if (!tile.price || player.money < tile.price) return prev;
   if (state.properties[tile.id]?.ownerId) return prev;
 
+  const prevPropsSnapshot = structuredClone(prev.properties);
   player.money -= tile.price;
   state.properties[tile.id] = { ownerId: player.id, houses: 0, mortgaged: false };
   state.turnPhase = "end";
@@ -1130,10 +1208,12 @@ export function buyCurrentTile(prev: GameState): GameState {
   };
   state.logs = addLog(
     state.logs,
-    `đã mua ${tile.name} (${formatVNDFull(tile.price)})`,
+    `đã mua ${tile.name}`,
     "good",
     player
   );
+
+  recordNewlyCompletedSet(prevPropsSnapshot, state, map, player, [tile.id]);
   return state;
 }
 
@@ -1156,7 +1236,7 @@ export function skipBuying(prev: GameState): GameState {
     state.lastEvent = "bid";
     state.logs = addLog(
       state.logs,
-      `bỏ qua ${tile.name} → Mở phiên ĐẤU GIÁ!`,
+      `bỏ qua ${tile.name} → mở ĐẤU GIÁ`,
       "special",
       player
     );
@@ -1186,6 +1266,7 @@ function checkAuctionFinish(state: GameState): GameState {
     state.auction.highestBidderId === remaining[0].id
   ) {
     const winner = remaining[0];
+    const prevPropsSnapshot = structuredClone(state.properties);
     winner.money -= state.auction.currentBid;
     state.properties[tile.id] = {
       ownerId: winner.id,
@@ -1209,6 +1290,7 @@ function checkAuctionFinish(state: GameState): GameState {
     state.turnPhase = "end";
     state.turnDeadline = nextDeadline();
     state.lastEvent = "buy";
+    recordNewlyCompletedSet(prevPropsSnapshot, state, map, winner, [tile.id]);
     return state;
   }
 
@@ -1218,6 +1300,7 @@ function checkAuctionFinish(state: GameState): GameState {
         (p) => p.id === state.auction!.highestBidderId
       );
       if (winner) {
+        const prevPropsSnapshot = structuredClone(state.properties);
         winner.money -= state.auction.currentBid;
         state.properties[tile.id] = {
           ownerId: winner.id,
@@ -1238,6 +1321,7 @@ function checkAuctionFinish(state: GameState): GameState {
           winner
         );
         state.lastEvent = "buy";
+        recordNewlyCompletedSet(prevPropsSnapshot, state, map, winner, [tile.id]);
       }
     } else {
       state.logs = addLog(
@@ -1399,6 +1483,7 @@ export function acceptTradeOffer(
       return prev;
   }
 
+  const prevPropsSnapshot = structuredClone(state.properties);
   fromP.money = fromP.money - trade.offerMoney + trade.requestMoney;
   toP.money = toP.money - trade.requestMoney + trade.offerMoney;
 
@@ -1428,6 +1513,13 @@ export function acceptTradeOffer(
     toP,
     fromP
   );
+
+  if (trade.offerTileIds.length > 0) {
+    recordNewlyCompletedSet(prevPropsSnapshot, state, map, toP, trade.offerTileIds);
+  }
+  if (trade.requestTileIds.length > 0) {
+    recordNewlyCompletedSet(prevPropsSnapshot, state, map, fromP, trade.requestTileIds);
+  }
   return state;
 }
 
@@ -1451,7 +1543,7 @@ export function declineTradeOffer(
   if (actorId === trade.fromPlayerId) {
     state.logs = addLog(
       state.logs,
-      `đã hủy đề nghị giao dịch`,
+      `thu hồi đề nghị giao dịch`,
       "info",
       fromP
     );
@@ -1467,7 +1559,7 @@ export function declineTradeOffer(
   return state;
 }
 
-// ==================== XÂY NHÀ / CẦM CỐ / KẾT THÚC LƯỢT ====================
+// ==================== XÂY NHÀ / CẦM CỐ / KẾT THÚC LƯỢT / THẤT BẠI ====================
 
 export function buildHouse(prev: GameState, tileId: number): GameState {
   const state = cloneState(prev);
@@ -1506,7 +1598,7 @@ export function buildHouse(prev: GameState, tileId: number): GameState {
   state.lastEvent = "build";
   state.logs = addLog(
     state.logs,
-    `xây ${prop.houses === 5 ? "Khách sạn" : `Nhà cấp ${prop.houses}`} tại ${tile.name}`,
+    `nâng cấp ${prop.houses === 5 ? "Khách sạn" : `Nhà cấp ${prop.houses}`} tại ${tile.name}`,
     "good",
     player
   );
@@ -1599,12 +1691,6 @@ export function endTurn(prev: GameState): GameState {
     state.rolledDouble = false;
     state.turnPhase = "roll";
     state.lastEvent = "turn";
-    state.logs = addLog(
-      state.logs,
-      `đổ đôi nên được tung xúc xắc tiếp!`,
-      "special",
-      current
-    );
     return state;
   }
 
@@ -1612,6 +1698,7 @@ export function endTurn(prev: GameState): GameState {
   return advanceToNextPlayer(state);
 }
 
+// Đổi nút Phá Sản thành "Tôi là thằng thất bại" -> gửi thông báo "{tên người chơi}: tôi tạ quá TvT"
 export function declareBankruptcy(prev: GameState): GameState {
   const state = cloneState(prev);
   const player = state.players[state.currentPlayerIndex];
@@ -1630,7 +1717,14 @@ export function declareBankruptcy(prev: GameState): GameState {
   );
   state.taiXiuDuel = null;
   state.lastEvent = "bad";
-  state.logs = addLog(state.logs, `đã tuyên bố PHÁ SẢN!`, "bad", player);
+  state.lastDefeat = {
+    id: `defeat_${Date.now()}`,
+    playerId: player.id,
+    playerName: player.name,
+    playerColor: player.color,
+    playerAvatar: player.avatar || null,
+  };
+  state.logs = addLog(state.logs, `: tôi tạ quá TvT`, "bad", player);
 
   const alive = state.players.filter((p) => !p.bankrupt);
   if (alive.length === 1) {
@@ -1664,14 +1758,17 @@ export function handleTurnTimeout(prev: GameState): GameState {
   if (state.turnPhase === "duel" && state.taiXiuDuel) {
     if (state.taiXiuDuel.stage === "select_target") {
       const opp = state.players.find(
-        (p) => !p.bankrupt && p.id !== state.taiXiuDuel!.dealerId
+        (p) => !p.bankrupt && p.id !== state.taiXiuDuel!.challengerId
       );
       if (opp) {
-        state = selectTaiXiuTarget(state, state.taiXiuDuel.dealerId, opp.id);
+        state = selectTaiXiuTarget(state, state.taiXiuDuel.challengerId, opp.id);
       }
     }
-    if (state.taiXiuDuel?.stage === "pick_choice" && state.taiXiuDuel.targetId) {
-      state = submitTaiXiuChoice(state, state.taiXiuDuel.targetId, "tai");
+    if (state.taiXiuDuel?.stage === "pick_choice") {
+      state = submitTaiXiuChoice(state, state.taiXiuDuel.challengerId, "tai");
+    }
+    if (state.taiXiuDuel?.stage === "squeeze") {
+      state = revealTaiXiuBowl(state);
     }
     state = closeTaiXiuDuel(state);
     return player.money >= 0 ? endTurn(state) : state;
@@ -1682,23 +1779,11 @@ export function handleTurnTimeout(prev: GameState): GameState {
   }
 
   if (state.turnPhase === "roll") {
-    state.logs = addLog(
-      state.logs,
-      `hết 3 phút chờ, hệ thống tự xử lý lượt`,
-      "info",
-      player
-    );
     const rolled = rollDiceAndMove(state);
     return rolled.turnPhase === "moving" ? completeMovement(rolled) : rolled;
   }
 
   if (state.turnPhase === "squeeze") {
-    state.logs = addLog(
-      state.logs,
-      `hết 3 phút chờ nặn bát, hệ thống tự mở bát`,
-      "info",
-      player
-    );
     const revealed = revealBowlAndMove(state);
     return revealed.turnPhase === "moving"
       ? completeMovement(revealed)
@@ -1706,16 +1791,8 @@ export function handleTurnTimeout(prev: GameState): GameState {
   }
 
   if (state.turnPhase === "action") {
-    const map = getMap(state.mapId);
-    const tile = map.tiles[player.position];
     state.turnPhase = "end";
     state.turnDeadline = nextDeadline();
-    state.logs = addLog(
-      state.logs,
-      `hết 3 phút chờ, tự bỏ qua ${tile.name}`,
-      "bad",
-      player
-    );
     return endTurn(state);
   }
 
@@ -1727,6 +1804,7 @@ export function handleTurnTimeout(prev: GameState): GameState {
         (p) => p.id === state.auction!.highestBidderId
       );
       if (winner && winner.money >= state.auction.currentBid) {
+        const prevPropsSnapshot = structuredClone(state.properties);
         winner.money -= state.auction.currentBid;
         state.properties[tile.id] = {
           ownerId: winner.id,
@@ -1747,6 +1825,7 @@ export function handleTurnTimeout(prev: GameState): GameState {
           winner
         );
         state.lastEvent = "buy";
+        recordNewlyCompletedSet(prevPropsSnapshot, state, map, winner, [tile.id]);
       }
     }
     state.auction = null;
@@ -1805,38 +1884,39 @@ export function handleTurnTimeout(prev: GameState): GameState {
   return prev;
 }
 
-// ==================== BOT AI ====================
+// ==================== BOT AI & NÚT GỠ KẸT LƯỢT TRONG CÀI ĐẶT ====================
 
 export function stepBotActions(prev: GameState): GameState {
   if (prev.phase !== "playing") return prev;
   const map = getMap(prev.mapId);
 
-  // Xử lý Lãnh Địa TÀI XỈU 1v1 khi Nhà Cái hoặc Người bị cưỡng chế là Bot!
+  // Xử lý Lãnh Địa TÀI XỈU 1v1 khi người đi vào ô Cơ Hội (Challenger) là Bot!
   if (prev.turnPhase === "duel" && prev.taiXiuDuel) {
     const duel = prev.taiXiuDuel;
-    const dealer = prev.players.find((p) => p.id === duel.dealerId);
-    const target = duel.targetId
-      ? prev.players.find((p) => p.id === duel.targetId)
-      : null;
+    const challenger = prev.players.find((p) => p.id === duel.challengerId);
 
-    if (duel.stage === "select_target" && dealer?.isBot) {
+    if (duel.stage === "select_target" && challenger?.isBot) {
       const candidates = prev.players
-        .filter((p) => !p.bankrupt && p.id !== dealer.id)
+        .filter((p) => !p.bankrupt && p.id !== challenger.id)
         .sort((a, b) => b.money - a.money);
       if (candidates[0]) {
-        return selectTaiXiuTarget(prev, dealer.id, candidates[0].id);
+        return selectTaiXiuTarget(prev, challenger.id, candidates[0].id);
       }
       return closeTaiXiuDuel(prev);
     }
 
-    if (duel.stage === "pick_choice" && target?.isBot) {
+    if (duel.stage === "pick_choice" && challenger?.isBot) {
       const roll = Math.random();
       const botPick: TaiXiuChoice =
         roll < 0.46 ? "tai" : roll < 0.92 ? "xiu" : "bao";
-      return submitTaiXiuChoice(prev, target.id, botPick);
+      return submitTaiXiuChoice(prev, challenger.id, botPick);
     }
 
-    if (duel.stage === "revealed" && dealer?.isBot) {
+    if (duel.stage === "squeeze" && challenger?.isBot) {
+      return revealTaiXiuBowl(prev, challenger.id);
+    }
+
+    if (duel.stage === "revealed" && challenger?.isBot) {
       return closeTaiXiuDuel(prev);
     }
 
@@ -1963,7 +2043,7 @@ export function stepBotActions(prev: GameState): GameState {
       return declareBankruptcy(prev);
     }
 
-    if (player.money > 45_000_000) {
+    if (player.money > 30_000_000) {
       for (const id of ownedIds) {
         const next = buildHouse(prev, id);
         if (next !== prev) return next;
@@ -1971,6 +2051,39 @@ export function stepBotActions(prev: GameState): GameState {
     }
 
     return endTurn(prev);
+  }
+
+  return prev;
+}
+
+// Nút hỗ trợ gỡ kẹt lượt / cho Bot đi tiếp ngay lập tức trong mục Cài đặt!
+export function forceUnstickGame(prev: GameState): GameState {
+  if (prev.phase !== "playing") return prev;
+
+  if (prev.turnPhase === "moving") {
+    return completeMovement(prev);
+  }
+  if (prev.turnPhase === "squeeze") {
+    const revealed = revealBowlAndMove(prev);
+    return revealed.turnPhase === "moving"
+      ? completeMovement(revealed)
+      : revealed;
+  }
+
+  const botNext = stepBotActions(prev);
+  if (botNext !== prev) {
+    return botNext.turnPhase === "moving"
+      ? completeMovement(botNext)
+      : botNext;
+  }
+
+  if (prev.activeCard) {
+    return { ...prev, activeCard: null };
+  }
+
+  const current = prev.players[prev.currentPlayerIndex];
+  if (current?.bankrupt) {
+    return advanceToNextPlayer(cloneState(prev));
   }
 
   return prev;

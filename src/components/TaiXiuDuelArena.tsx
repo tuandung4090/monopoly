@@ -1,19 +1,26 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { GameState, TaiXiuChoice } from "@/types/game";
 import { formatVNDFull, formatVNDShort } from "@/lib/format";
 import { sound } from "@/lib/sound";
 import PlayerAvatar from "./PlayerAvatar";
-import { DiceSkin, DiceTrio3D, GoldenMeanderRing } from "./Dice3D";
+import {
+  BowlLiftIcon,
+  DiceSkin,
+  DiceTrio3D,
+  RealisticObsidianDish,
+  RealisticRedLacquerBowl,
+} from "./Dice3D";
 import { Crosshair, Crown, Flame, ShieldAlert, Sparkles, Swords } from "lucide-react";
 
 interface TaiXiuDuelArenaProps {
   gameState: GameState;
   myId: string;
   diceSkin?: DiceSkin;
-  onSelectTarget: (targetId: string) => void;
+  onSelectTarget: (dealerId: string) => void;
   onSubmitChoice: (choice: TaiXiuChoice) => void;
+  onRevealBowl: () => void;
   onCloseDuel: () => void;
 }
 
@@ -30,80 +37,167 @@ export default function TaiXiuDuelArena({
   diceSkin = "ivory",
   onSelectTarget,
   onSubmitChoice,
+  onRevealBowl,
   onCloseDuel,
 }: TaiXiuDuelArenaProps) {
   const duel = gameState.taiXiuDuel;
-  const [animStage, setAnimStage] = useState<"covered" | "tumbling" | "sliding" | "open">("covered");
+  const [squeezePhase, setSqueezePhase] = useState<
+    "tumbling" | "dropping" | "covered" | "sliding" | "open"
+  >("covered");
   const [spinSeq, setSpinSeq] = useState(1);
-  const [scrambleTrio, setScrambleTrio] = useState<[number, number, number]>([2, 4, 6]);
+  const [scrambleTrio, setScrambleTrio] = useState<[number, number, number]>([
+    2, 4, 6,
+  ]);
+  const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({
+    x: 0,
+    y: 0,
+  });
+  const [isDragging, setIsDragging] = useState(false);
 
-  // Khi bước sang giai đoạn "revealed", chạy hiệu ứng xóc 3 viên xúc xắc -> trượt mở bát sứ trắng cực kịch tính!
+  const dragStartRef = useRef<{
+    pointerX: number;
+    pointerY: number;
+    baseX: number;
+    baseY: number;
+  } | null>(null);
+
   const duelStage = duel?.stage || null;
   const duelId = duel?.id || null;
 
   useEffect(() => {
-    if (duelStage !== "revealed") {
-      const t = setTimeout(() => setAnimStage("covered"), 0);
+    if (duelStage === "pick_choice" || duelStage === "select_target") {
+      const t = setTimeout(() => {
+        setSqueezePhase("covered");
+        setDragOffset({ x: 0, y: 0 });
+        setIsDragging(false);
+      }, 0);
       return () => clearTimeout(t);
     }
 
-    sound.playBowlShake();
-    const t0 = setTimeout(() => {
-      setSpinSeq((s) => s + 1);
-      setAnimStage("tumbling");
-    }, 0);
+    if (duelStage === "squeeze") {
+      // Lắc 3 viên xúc xắc trong lòng đĩa đen -> chụp bát đỏ sơn mài xuống chờ người chơi nặn mở bát!
+      sound.playBowlShake();
+      const t0 = setTimeout(() => {
+        setSpinSeq((s) => s + 1);
+        setDragOffset({ x: 0, y: 0 });
+        setIsDragging(false);
+        setSqueezePhase("tumbling");
+      }, 0);
 
-    const scrambleTimer = setInterval(() => {
-      setScrambleTrio([
-        Math.floor(Math.random() * 6) + 1,
-        Math.floor(Math.random() * 6) + 1,
-        Math.floor(Math.random() * 6) + 1,
-      ]);
-    }, 90);
+      const scrambleTimer = setInterval(() => {
+        setScrambleTrio([
+          Math.floor(Math.random() * 6) + 1,
+          Math.floor(Math.random() * 6) + 1,
+          Math.floor(Math.random() * 6) + 1,
+        ]);
+      }, 90);
 
-    const t1 = setTimeout(() => {
-      clearInterval(scrambleTimer);
-      sound.playBowlCover();
-      setAnimStage("sliding");
-    }, 820);
+      const t1 = setTimeout(() => {
+        clearInterval(scrambleTimer);
+        sound.playBowlCover();
+        setSqueezePhase("dropping");
+      }, 760);
 
-    const t2 = setTimeout(() => {
+      const t2 = setTimeout(() => {
+        setSqueezePhase("covered");
+      }, 980);
+
+      return () => {
+        clearTimeout(t0);
+        clearTimeout(t1);
+        clearTimeout(t2);
+        clearInterval(scrambleTimer);
+      };
+    }
+
+    if (duelStage === "revealed") {
       sound.playBowlOpen(duel?.outcome === "bao");
-      setAnimStage("open");
-    }, 1260);
-
-    return () => {
-      clearTimeout(t0);
-      clearTimeout(t1);
-      clearTimeout(t2);
-      clearInterval(scrambleTimer);
-    };
+      const t0 = setTimeout(() => {
+        setSqueezePhase("sliding");
+      }, 0);
+      const t1 = setTimeout(() => {
+        setSqueezePhase("open");
+        setDragOffset({ x: 0, y: 0 });
+      }, 460);
+      return () => {
+        clearTimeout(t0);
+        clearTimeout(t1);
+      };
+    }
   }, [duelStage, duelId, duel?.outcome]);
 
   if (!duel) return null;
 
-  const dealer = gameState.players.find((p) => p.id === duel.dealerId);
-  const target = duel.targetId
-    ? gameState.players.find((p) => p.id === duel.targetId)
+  const challenger = gameState.players.find((p) => p.id === duel.challengerId);
+  const dealer = duel.dealerId
+    ? gameState.players.find((p) => p.id === duel.dealerId)
     : null;
   const opponents = gameState.players.filter(
-    (p) => !p.bankrupt && p.id !== duel.dealerId
+    (p) => !p.bankrupt && p.id !== duel.challengerId
   );
 
-  if (!dealer) return null;
+  if (!challenger) return null;
 
-  const isDealer = myId === dealer.id;
-  const isTarget = Boolean(target && myId === target.id);
-  const canDismiss = isDealer || isTarget;
+  const isChallenger = myId === challenger.id;
+  const isDealer = Boolean(dealer && myId === dealer.id);
+  const canDismiss = isChallenger || isDealer;
 
   const trioDice: [number, number, number] =
-    animStage === "tumbling"
-      ? scrambleTrio
-      : duel.dice || [1, 3, 5];
+    squeezePhase === "tumbling" ? scrambleTrio : duel.dice || [1, 3, 5];
   const sum = trioDice[0] + trioDice[1] + trioDice[2];
   const winner = duel.winnerId
     ? gameState.players.find((p) => p.id === duel.winnerId)
     : null;
+
+  const triggerOpenBowl = () => {
+    if (duel.stage !== "squeeze" || !isChallenger) return;
+    setIsDragging(false);
+    dragStartRef.current = null;
+    onRevealBowl();
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (duel.stage !== "squeeze" || squeezePhase !== "covered" || !isChallenger)
+      return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setIsDragging(true);
+    dragStartRef.current = {
+      pointerX: e.clientX,
+      pointerY: e.clientY,
+      baseX: dragOffset.x,
+      baseY: dragOffset.y,
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isDragging || !dragStartRef.current) return;
+    const nx =
+      dragStartRef.current.baseX + (e.clientX - dragStartRef.current.pointerX);
+    const ny =
+      dragStartRef.current.baseY + (e.clientY - dragStartRef.current.pointerY);
+    setDragOffset({ x: nx, y: ny });
+
+    if (Math.hypot(nx, ny) >= 102) {
+      triggerOpenBowl();
+    }
+  };
+
+  const handlePointerUp = () => {
+    setIsDragging(false);
+    dragStartRef.current = null;
+  };
+
+  const showRedBowl =
+    duel.stage === "pick_choice" ||
+    (duel.stage === "squeeze" && squeezePhase !== "tumbling") ||
+    (duel.stage === "revealed" && squeezePhase === "sliding");
+
+  const bowlAnimClass =
+    squeezePhase === "dropping"
+      ? "animate-porcelain-drop pointer-events-none"
+      : squeezePhase === "sliding"
+      ? "animate-porcelain-slide-open pointer-events-none"
+      : "";
 
   return (
     <div
@@ -113,7 +207,7 @@ export default function TaiXiuDuelArena({
       }}
       className="animate-iso-enter absolute inset-1.5 z-40 flex flex-col items-center justify-between overflow-hidden rounded-2xl border-2 border-purple-400/60 p-4 sm:p-5 text-white shadow-[0_0_80px_rgba(168,85,247,0.65)] select-none"
     >
-      {/* Lưới không gian Neon Lãnh Địa Tử Chiến kiểu Ulti ISO Valorant */}
+      {/* Lưới không gian Lãnh Địa Tử Chiến kiểu Ulti ISO Valorant */}
       <div
         style={{
           backgroundImage:
@@ -122,36 +216,40 @@ export default function TaiXiuDuelArena({
         }}
         className="animate-iso-grid pointer-events-none absolute inset-x-[-20%] bottom-[-25%] h-[65%]"
       />
-      {/* Cột năng lượng khép góc 2 bên */}
       <div className="pointer-events-none absolute inset-y-4 left-3 w-1.5 rounded-full bg-gradient-to-b from-fuchsia-400 via-purple-500 to-cyan-400 opacity-75 shadow-[0_0_18px_#c084fc]" />
       <div className="pointer-events-none absolute inset-y-4 right-3 w-1.5 rounded-full bg-gradient-to-b from-fuchsia-400 via-purple-500 to-cyan-400 opacity-75 shadow-[0_0_18px_#c084fc]" />
 
-      {/* Header Lãnh Địa */}
+      {/* Header */}
       <div className="relative z-10 flex flex-col items-center space-y-1 text-center">
         <div className="inline-flex items-center gap-1.5 rounded-full border border-fuchsia-400/50 bg-fuchsia-500/20 px-3.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-fuchsia-200 shadow">
           <Swords className="h-3.5 w-3.5 text-fuchsia-300" /> Lãnh Địa Khế Ước 1v1 • TÀI XỈU NGAY
         </div>
         <div className="text-xs font-bold text-amber-300">
-          Mức cược bắt buộc: {formatVNDFull(duel.stake)}
+          Cược bắt buộc: {formatVNDFull(duel.stake)}
         </div>
       </div>
 
-      {/* GIAI ĐOẠN 1: NHÀ CÁI CHỌN CON MỒI ĐỂ KÉO VÀO LÃNH ĐỊA */}
+      {/* GIAI ĐOẠN 1: NGƯỜI ĐẠP TRÚNG Ô CƠ HỘI CHỌN 1 ĐỐI THỦ ĐỂ BẮT LÀM NHÀ CÁI */}
       {duel.stage === "select_target" ? (
         <div className="relative z-10 my-auto flex w-full max-w-md flex-col items-center space-y-4 text-center">
           <div className="flex flex-col items-center space-y-1.5">
-            <PlayerAvatar color={dealer.color} size="lg" glow />
+            <PlayerAvatar
+              color={challenger.color}
+              avatar={challenger.avatar}
+              size="lg"
+              glow
+            />
             <div className="inline-flex items-center gap-1 text-sm font-black text-white">
-              <Crown className="h-4 w-4 text-amber-400" /> Nhà Cái: {dealer.name}
+              <Sparkles className="h-4 w-4 text-amber-400" /> Người thách đấu: {challenger.name}
             </div>
             <p className="text-xs text-purple-200">
-              {isDealer
-                ? "Hãy khóa mục tiêu 1 người chơi để lôi vào Lãnh Địa Tài Xỉu 1v1!"
-                : `${dealer.name} đang nhắm chọn 1 đối thủ để kéo vào Lãnh Địa Tài Xỉu...`}
+              {isChallenger
+                ? "Hãy chọn 1 đối thủ vào Lãnh Địa làm Nhà Cái — bạn sẽ trực tiếp đặt Tài/Xỉu/Bão và tự tay mở bát!"
+                : `${challenger.name} đang chọn 1 đối thủ vào Lãnh Địa Tài Xỉu...`}
             </p>
           </div>
 
-          {isDealer ? (
+          {isChallenger ? (
             <div className="grid w-full grid-cols-1 gap-2 sm:grid-cols-2">
               {opponents.map((opp) => (
                 <button
@@ -163,7 +261,12 @@ export default function TaiXiuDuelArena({
                   className="group flex items-center justify-between rounded-2xl border border-purple-400/35 bg-[#1d103d]/90 p-3 text-left hover:border-fuchsia-300 hover:bg-[#2b1759] hover:scale-[1.02] transition"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <PlayerAvatar color={opp.color} size="sm" glow />
+                    <PlayerAvatar
+                      color={opp.color}
+                      avatar={opp.avatar}
+                      size="sm"
+                      glow
+                    />
                     <div className="min-w-0">
                       <div className="truncate text-xs font-extrabold text-white">
                         {opp.name}
@@ -174,33 +277,38 @@ export default function TaiXiuDuelArena({
                     </div>
                   </div>
                   <span className="inline-flex items-center gap-1 rounded-lg bg-fuchsia-500 px-2.5 py-1 text-[10px] font-black text-white shadow group-hover:bg-fuchsia-400">
-                    <Crosshair className="h-3 w-3" /> Kéo vào
+                    <Crosshair className="h-3 w-3" /> Bắt làm Cái
                   </span>
                 </button>
               ))}
             </div>
           ) : (
             <div className="rounded-2xl border border-white/10 bg-black/35 px-4 py-3 text-xs text-purple-200 animate-pulse">
-              Đang chờ {dealer.name} chỉ định đối thủ...
+              Đang chờ {challenger.name} chỉ định Nhà Cái...
             </div>
           )}
         </div>
       ) : (
-        /* GIAI ĐOẠN 2 & 3: ĐỐI ĐẦU 1 VS 1 TRONG LÃNH ĐỊA (3 CON XÚC XẮC) */
+        /* GIAI ĐOẠN 2, 3 & 4: ĐẶT CỬA -> LẮC & NẶN MỞ BÁT ĐỎ -> KẾT QUẢ */
         <div className="relative z-10 flex w-full max-w-lg flex-1 flex-col items-center justify-around py-1">
-          {/* Thanh đối đầu NHÀ CÁI vs NGƯỜI BỊ CƯỠNG CHẾ */}
+          {/* Thanh đối đầu NGƯỜI CHƠI ĐẶT CỬA vs NHÀ CÁI BỊ KÉO VÀO */}
           <div className="flex w-full items-center justify-between gap-2 rounded-2xl border border-purple-300/25 bg-black/40 px-4 py-2.5 backdrop-blur-md">
             <div className="flex items-center gap-2.5 min-w-0">
-              <PlayerAvatar color={dealer.color} size="md" glow />
+              <PlayerAvatar
+                color={challenger.color}
+                avatar={challenger.avatar}
+                size="md"
+                glow
+              />
               <div className="text-left min-w-0">
-                <div className="text-[9px] font-black uppercase tracking-wider text-amber-300">
-                  NHÀ CÁI
+                <div className="text-[9px] font-black uppercase tracking-wider text-emerald-300">
+                  NGƯỜI ĐẶT & MỞ BÁT
                 </div>
                 <div className="truncate text-xs sm:text-sm font-black text-white">
-                  {dealer.name}
+                  {challenger.name}
                 </div>
                 <div className="text-[10px] text-gray-300">
-                  {formatVNDShort(dealer.money)}
+                  {formatVNDShort(challenger.money)}
                 </div>
               </div>
             </div>
@@ -211,97 +319,83 @@ export default function TaiXiuDuelArena({
               </span>
             </div>
 
-            {target && (
+            {dealer && (
               <div className="flex items-center gap-2.5 min-w-0 flex-row-reverse text-right">
-                <PlayerAvatar color={target.color} size="md" glow />
+                <PlayerAvatar
+                  color={dealer.color}
+                  avatar={dealer.avatar}
+                  size="md"
+                  glow
+                />
                 <div className="min-w-0">
-                  <div className="text-[9px] font-black uppercase tracking-wider text-cyan-300">
-                    BỊ CƯỠNG CHẾ
+                  <div className="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-wider text-amber-300">
+                    <Crown className="h-2.5 w-2.5" /> NHÀ CÁI
                   </div>
                   <div className="truncate text-xs sm:text-sm font-black text-white">
-                    {target.name}
+                    {dealer.name}
                   </div>
                   <div className="text-[10px] text-gray-300">
-                    {formatVNDShort(target.money)}
+                    {formatVNDShort(dealer.money)}
                   </div>
                 </div>
               </div>
             )}
           </div>
 
-          {/* ĐĨA ĐEN SÂU + 3 CỤC XÚC XẮC ĐÚC NGUYÊN KHỐI + BÁT SỨ TRẮNG */}
-          <div className="relative flex h-[196px] w-[196px] items-center justify-center my-1">
-            {animStage === "open" && (
-              <div className="pointer-events-none absolute inset-1 rounded-full border-4 border-fuchsia-400/80 shadow-[0_0_40px_rgba(217,70,239,0.8)] animate-dish-golden-burst" />
+          {/* ĐĨA ĐEN HOA VĂN CHÌM + 3 XÚC XẮC BO TRÒN + BÁT SƠN MÀI ĐỎ */}
+          <div className="relative flex h-[198px] w-[198px] items-center justify-center my-1">
+            {duel.stage === "revealed" && squeezePhase === "open" && (
+              <div className="pointer-events-none absolute inset-1 rounded-full border-4 border-amber-300/80 shadow-[0_0_40px_rgba(251,191,36,0.8)] animate-dish-golden-burst" />
             )}
 
-            <div
-              style={{
-                background:
-                  "radial-gradient(circle at 50% 45%, #1d1d24 0%, #0b0b0f 62%, #020204 100%)",
-                boxShadow:
-                  "0 18px 42px rgba(0,0,0,0.9), 0 0 0 4px #b8892d, 0 0 0 7px #2b184a, inset 0 12px 28px rgba(0,0,0,0.96)",
-              }}
-              className="relative flex h-[182px] w-[182px] items-center justify-center rounded-full border-2 border-[#f8dc88]"
-            >
-              <GoldenMeanderRing
-                size={182}
-                radius={81}
-                stroke="#e8c162"
-                strokeWidth={3.5}
-                dash="5 3.5"
+            <RealisticObsidianDish sizePx={188}>
+              <DiceTrio3D
+                dice={trioDice}
+                spinCount={spinSeq}
+                rolling={squeezePhase === "tumbling"}
+                sizePx={43}
+                skin={diceSkin}
               />
-              <div className="relative z-10">
-                <DiceTrio3D
-                  dice={trioDice}
-                  spinCount={spinSeq}
-                  rolling={animStage === "tumbling"}
-                  sizePx={46}
-                  skin={diceSkin}
-                />
-              </div>
-            </div>
+            </RealisticObsidianDish>
 
-            {/* Chiếc bát sứ trắng đậy kín trước khi chọn cửa & trượt mở khi công bố */}
-            {(duel.stage === "pick_choice" || animStage === "sliding") && (
-              <div
-                style={{
-                  background:
-                    "radial-gradient(circle at 38% 34%, #ffffff 0%, #fcfaf2 36%, #eee6d2 68%, #d6cab0 89%, #b09d78 100%)",
-                  boxShadow:
-                    "0 20px 38px rgba(0,0,0,0.9), inset 0 6px 16px rgba(255,255,255,0.95), inset 0 -10px 22px rgba(135,112,70,0.48)",
-                }}
-                className={`absolute z-30 flex h-[186px] w-[186px] flex-col items-center justify-center rounded-full border-[3px] border-[#dfbe70] ${
-                  animStage === "sliding"
-                    ? "animate-porcelain-slide-open pointer-events-none"
-                    : ""
-                }`}
-              >
-                <GoldenMeanderRing
-                  size={186}
-                  radius={61}
-                  stroke="#c59a3d"
-                  strokeWidth={5.5}
-                  dash="4.5 3"
-                />
-                <div className="relative z-10 flex h-[86px] w-[86px] flex-col items-center justify-center rounded-full border-2 border-[#d8b76a]/75 bg-[#f7f3e6] px-2 text-center shadow-inner">
-                  <span className="text-[10px] font-black uppercase text-[#8c520a]">
-                    3 Xúc Xắc
-                  </span>
-                  <span className="text-[8.5px] font-bold text-[#6e5633]">
-                    Đã khóa kết quả
-                  </span>
-                </div>
-              </div>
+            {showRedBowl && (
+              <RealisticRedLacquerBowl
+                sizePx={190}
+                dragOffset={dragOffset}
+                animClass={bowlAnimClass}
+                canGrab={
+                  duel.stage === "squeeze" &&
+                  squeezePhase === "covered" &&
+                  isChallenger
+                }
+                isDragging={isDragging}
+                centerTitle={
+                  duel.stage === "pick_choice"
+                    ? "3 Xúc Xắc"
+                    : isChallenger
+                    ? "Xin mời nặn!"
+                    : "Đang nặn..."
+                }
+                centerSub={
+                  duel.stage === "pick_choice"
+                    ? "Hãy chọn cửa cược"
+                    : isChallenger
+                    ? `Đã đặt ${labelOfChoice(duel.choice)} • Kéo bát!`
+                    : `${challenger.name} đang mở bát...`
+                }
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+              />
             )}
           </div>
 
-          {/* KHU VỰC CHỌN CỬA TÀI / XỈU / BÃO HOẶC KẾT QUẢ THẮNG THUA */}
+          {/* KHU VỰC ĐẶT CỬA / NẶN MỞ BÁT / KẾT QUẢ */}
           {duel.stage === "pick_choice" ? (
-            isTarget ? (
+            isChallenger ? (
               <div className="w-full space-y-2 text-center">
-                <div className="text-xs font-extrabold text-cyan-200">
-                  Bạn bị cưỡng chế đấu! Hãy chọn 1 cửa (Đoán đúng +5 Tr • Ra Bão hoặc sai mất -5 Tr):
+                <div className="text-xs font-extrabold text-emerald-200">
+                  Chọn cửa Tài / Xỉu / Bão (Đoán trúng ăn +5 Tr • Đoán trật hoặc lệch Bão mất -5 Tr):
                 </div>
                 <div className="grid grid-cols-3 gap-2.5">
                   <button
@@ -349,15 +443,39 @@ export default function TaiXiuDuelArena({
             ) : (
               <div className="rounded-2xl border border-cyan-400/30 bg-cyan-950/35 px-4 py-2.5 text-xs font-bold text-cyan-200 animate-pulse">
                 <ShieldAlert className="mr-1.5 inline h-4 w-4" />
-                Đang chờ {target?.name} bắt buộc chọn TÀI, XỈU hoặc BÃO...
+                Đang chờ {challenger.name} chọn cửa TÀI, XỈU hoặc BÃO...
               </div>
             )
-          ) : animStage !== "open" ? (
+          ) : duel.stage === "squeeze" ? (
+            squeezePhase !== "covered" ? (
+              <div className="text-xs font-extrabold text-amber-300 animate-pulse">
+                Đang lắc 3 viên xúc xắc & úp bát sơn mài...
+              </div>
+            ) : isChallenger ? (
+              <div className="flex flex-col items-center space-y-2">
+                <div className="text-xs font-bold text-amber-200">
+                  Bạn đã chọn <b>{labelOfChoice(duel.choice)}</b> — Giữ kéo bát đỏ để nặn hoặc bấm mở ngay!
+                </div>
+                <button
+                  type="button"
+                  onClick={triggerOpenBowl}
+                  className="inline-flex items-center gap-2 rounded-xl border border-amber-300/60 bg-gradient-to-r from-[#881318] via-[#b91c1c] to-[#7f1d1d] px-5 py-2 text-xs font-black text-amber-100 shadow-lg hover:brightness-110 active:scale-95 transition"
+                >
+                  <BowlLiftIcon className="h-4 w-4 text-amber-300" />
+                  <span>Mở bát ngay</span>
+                </button>
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-amber-400/30 bg-black/45 px-4 py-2 text-xs font-bold text-amber-200 animate-pulse">
+                {challenger.name} đã chốt <b>{labelOfChoice(duel.choice)}</b> và đang nặn mở bát...
+              </div>
+            )
+          ) : squeezePhase !== "open" ? (
             <div className="text-xs font-extrabold text-amber-300 animate-pulse">
-              Đang lắc 3 viên xúc xắc & mở bát...
+              Đang mở bát công bố kết quả...
             </div>
           ) : (
-            /* KẾT QUẢ MỞ BÁT 3 XÚC XẮC */
+            /* KẾT QUẢ SAU KHI MỞ BÁT */
             <div className="flex w-full flex-col items-center space-y-2 text-center">
               <div className="inline-flex items-center gap-2 rounded-full border border-amber-300/50 bg-black/60 px-4 py-1 text-xs sm:text-sm font-black text-amber-300">
                 <Sparkles className="h-4 w-4" />
@@ -368,7 +486,7 @@ export default function TaiXiuDuelArena({
               </div>
 
               <div className="text-xs text-purple-100">
-                {target?.name} đã chọn <b>{labelOfChoice(duel.choice)}</b> •{" "}
+                {challenger.name} đặt <b>{labelOfChoice(duel.choice)}</b> •{" "}
                 {winner && (
                   <span className="font-black text-emerald-300">
                     {winner.name} thắng +{formatVNDFull(duel.stake)}!

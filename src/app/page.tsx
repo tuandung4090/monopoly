@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   get,
@@ -12,13 +12,18 @@ import {
 } from "firebase/database";
 import { db } from "@/lib/firebase";
 import { sound } from "@/lib/sound";
+import { compressImageToAvatarDataUrl } from "@/lib/avatar";
 import { MAPS } from "@/data/maps";
-import { PLAYER_COLORS } from "@/engine/gameEngine";
+import {
+  PLAYER_COLORS,
+  getRecommendedStartingCash,
+} from "@/engine/gameEngine";
 import { RoomData } from "@/types/room";
 import LoadingScreen from "@/components/LoadingScreen";
 import PlayerAvatar from "@/components/PlayerAvatar";
 import { SingleDie3D } from "@/components/Dice3D";
 import {
+  Camera,
   ChevronsRight,
   Coins,
   Crown,
@@ -28,6 +33,7 @@ import {
   LogIn,
   Plane,
   RefreshCw,
+  RotateCcw,
   Sparkles,
   Trash2,
   Users,
@@ -57,7 +63,6 @@ function generateRoomCode(): string {
   return code;
 }
 
-// Đếm số người thật ĐANG ONLINE trong phòng (dựa trên nhịp tim presence) để loại bỏ phòng ma / người thoát bị dính!
 function getActiveOnlinePlayerCount(
   room: RoomData,
   now: number
@@ -79,12 +84,8 @@ function getActiveOnlinePlayerCount(
     }
   }
 
-  // Cũng tính cả trường hợp người vừa tạo phòng đang chọn ngoại hình (chưa ghi vào lobbyPlayers nhưng đã có presence)
   for (const [pid, ts] of Object.entries(presence)) {
-    if (
-      now - ts < PRESENCE_STALE_MS &&
-      !room.lobbyPlayers?.[pid]
-    ) {
+    if (now - ts < PRESENCE_STALE_MS && !room.lobbyPlayers?.[pid]) {
       onlineHumans++;
     }
   }
@@ -97,12 +98,17 @@ function getActiveOnlinePlayerCount(
   };
 }
 
-// Khối xúc xắc Ngà Đúc Nguyên Khối 3D trên trang chủ
 function HeroDice3D() {
   return (
     <div className="animate-float-dice relative mx-auto flex h-32 w-32 items-center justify-center select-none">
       <div className="pointer-events-none absolute inset-3 rounded-full bg-purple-500/25 blur-2xl" />
-      <SingleDie3D value={1} spinCount={0} variant="left" sizePx={82} skin="ivory" />
+      <SingleDie3D
+        value={1}
+        spinCount={0}
+        variant="left"
+        sizePx={82}
+        skin="ivory"
+      />
     </div>
   );
 }
@@ -112,6 +118,7 @@ export default function HomePage() {
   const [myId, setMyId] = useState("");
   const [playerName, setPlayerName] = useState("td");
   const [avatarColor, setAvatarColor] = useState(PLAYER_COLORS[3]);
+  const [avatarImg, setAvatarImg] = useState<string | null>(null);
   const [roomCode, setRoomCode] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -123,15 +130,42 @@ export default function HomePage() {
   >([]);
   const [loadingRooms, setLoadingRooms] = useState(false);
 
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
   useEffect(() => {
     setMyId(getOrCreatePlayerId());
     const saved = localStorage.getItem("ctp_player_name");
     if (saved) setPlayerName(saved);
     const savedColor = localStorage.getItem("ctp_player_color");
     if (savedColor) setAvatarColor(savedColor);
+    const savedAvatar = localStorage.getItem("ctp_player_avatar");
+    if (savedAvatar) setAvatarImg(savedAvatar);
     const savedTheme = localStorage.getItem("ctp_ui_theme") || "purple";
     document.documentElement.setAttribute("data-theme", savedTheme);
   }, []);
+
+  const handleUploadAvatarFile = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToAvatarDataUrl(file, 96);
+      setAvatarImg(dataUrl);
+      localStorage.setItem("ctp_player_avatar", dataUrl);
+      sound.playClick();
+    } catch {
+      setError("Không thể xử lý ảnh Avatar. Vui lòng thử ảnh khác!");
+    } finally {
+      e.target.value = "";
+    }
+  };
+
+  const handleClearAvatar = () => {
+    setAvatarImg(null);
+    localStorage.removeItem("ctp_player_avatar");
+    sound.playClick();
+  };
 
   const toggleMute = () => {
     sound.muted = !muted;
@@ -146,9 +180,13 @@ export default function HomePage() {
       const playerId = getOrCreatePlayerId();
       localStorage.setItem("ctp_player_name", name);
       localStorage.setItem("ctp_player_color", avatarColor);
+      if (avatarImg) {
+        localStorage.setItem("ctp_player_avatar", avatarImg);
+      }
 
       const code = generateRoomCode();
       const now = Date.now();
+      const defaultRec = getRecommendedStartingCash(MAPS[0]);
       const newRoom: RoomData = {
         id: code,
         hostId: playerId,
@@ -156,7 +194,7 @@ export default function HomePage() {
         isPrivate,
         rules: {
           maxPlayers: 4,
-          startingCash: 150_000_000,
+          startingCash: defaultRec.recommended,
           x2FullSet: true,
           vacationCash: true,
           auction: true,
@@ -180,7 +218,6 @@ export default function HomePage() {
     }
   };
 
-  // Tự động quét & xóa sạch mọi phòng ma (người chơi đã thoát hết) trên Firebase!
   const fetchAndCleanPublicRooms = async (): Promise<
     { room: RoomData; activeCount: number }[]
   > => {
@@ -196,7 +233,6 @@ export default function HomePage() {
       if (!r || !r.id) continue;
       const { activeTotal, isGhostRoom } = getActiveOnlinePlayerCount(r, now);
       if (isGhostRoom) {
-        // Phòng không còn người thật nào đang online -> tự động xóa khỏi Firebase để không bị treo rác!
         cleanupPromises.push(remove(ref(db, `rooms/${r.id}`)).catch(() => {}));
         continue;
       }
@@ -284,6 +320,7 @@ export default function HomePage() {
       const name = playerName.trim() || "td";
       getOrCreatePlayerId();
       localStorage.setItem("ctp_player_name", name);
+      localStorage.setItem("ctp_player_color", avatarColor);
       router.push(`/room/${code}`);
     } catch {
       setError("Lỗi kết nối máy chủ phòng chơi.");
@@ -296,7 +333,7 @@ export default function HomePage() {
   }
 
   return (
-    <main className="theme-shell relative flex min-h-screen flex-col items-center justify-center overflow-hidden px-4 text-white select-none">
+    <main className="theme-shell relative flex min-h-screen flex-col items-center justify-center overflow-hidden px-4 select-none">
       <header className="fixed top-0 left-0 right-0 z-20 flex items-center justify-between px-6 py-5">
         <button
           onClick={toggleMute}
@@ -310,7 +347,7 @@ export default function HomePage() {
           )}
         </button>
 
-        <div className="flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3.5 py-1.5 text-xs text-gray-300">
+        <div className="theme-panel flex items-center gap-2 rounded-full border border-white/10 px-3.5 py-1.5 text-xs text-gray-300">
           <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
           <span>Online Server VN</span>
         </div>
@@ -325,11 +362,11 @@ export default function HomePage() {
         <Sparkles className="h-12 w-12 rotate-12" />
       </div>
 
-      <div className="relative z-10 flex w-full max-w-md flex-col items-center text-center space-y-7">
+      <div className="relative z-10 flex w-full max-w-md flex-col items-center text-center space-y-6">
         <div className="space-y-2">
           <HeroDice3D />
 
-          <h1 className="text-5xl sm:text-6xl font-black tracking-tight text-white">
+          <h1 className="text-5xl sm:text-6xl font-black tracking-tight">
             P35
             <span className="ml-2 text-2xl sm:text-3xl font-extrabold text-[#9d8df1]">
               by td
@@ -340,29 +377,77 @@ export default function HomePage() {
           </p>
         </div>
 
-        <div className="theme-panel flex items-center gap-3 rounded-2xl border border-white/10 bg-[#1a132b]/90 px-4 py-2.5 shadow-lg">
-          <button
-            type="button"
-            title="Đổi màu đại diện"
-            onClick={() => {
-              const nextIdx =
-                (PLAYER_COLORS.indexOf(avatarColor) + 1) % PLAYER_COLORS.length;
-              setAvatarColor(PLAYER_COLORS[nextIdx]);
-            }}
-          >
-            <PlayerAvatar color={avatarColor} size="md" glow />
-          </button>
-          <div className="text-left">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-[#8e82ad]">
-              Playing as
+        {/* KHUNG HỒ SƠ & TẢI ẢNH AVATAR TRỰC TIẾP Ở SẢNH CHỜ */}
+        <div className="theme-panel flex flex-col items-center gap-2.5 rounded-2xl border border-white/10 px-5 py-3.5 shadow-lg">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handleUploadAvatarFile}
+            className="hidden"
+          />
+
+          <div className="flex items-center gap-3.5">
+            <div className="relative">
+              <button
+                type="button"
+                title="Bấm để đổi màu viền nhân vật"
+                onClick={() => {
+                  const nextIdx =
+                    (PLAYER_COLORS.indexOf(avatarColor) + 1) %
+                    PLAYER_COLORS.length;
+                  const nextC = PLAYER_COLORS[nextIdx];
+                  setAvatarColor(nextC);
+                  localStorage.setItem("ctp_player_color", nextC);
+                }}
+              >
+                <PlayerAvatar
+                  color={avatarColor}
+                  avatar={avatarImg}
+                  size="lg"
+                  glow
+                />
+              </button>
+              <button
+                type="button"
+                title="Tải ảnh Avatar của bạn lên"
+                onClick={() => fileInputRef.current?.click()}
+                className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-[#7c4dff] text-white shadow-md hover:bg-[#8d62ff] transition"
+              >
+                <Camera className="h-3.5 w-3.5" />
+              </button>
             </div>
-            <input
-              value={playerName}
-              onChange={(e) => setPlayerName(e.target.value)}
-              placeholder="Nhập tên của bạn..."
-              maxLength={18}
-              className="w-40 bg-transparent text-sm font-bold text-white focus:outline-none"
-            />
+
+            <div className="text-left">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-[#8e82ad]">
+                Playing as
+              </div>
+              <input
+                value={playerName}
+                onChange={(e) => setPlayerName(e.target.value)}
+                placeholder="Nhập tên của bạn..."
+                maxLength={18}
+                className="w-40 bg-transparent text-sm font-bold text-white focus:outline-none"
+              />
+              <div className="mt-1 flex items-center gap-2 text-[10px]">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="font-bold text-purple-400 hover:underline"
+                >
+                  Đổi ảnh Avatar
+                </button>
+                {avatarImg && (
+                  <button
+                    type="button"
+                    onClick={handleClearAvatar}
+                    className="inline-flex items-center gap-0.5 text-gray-400 hover:text-rose-400"
+                  >
+                    <RotateCcw className="h-2.5 w-2.5" /> Mặc định
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         </div>
 
@@ -377,15 +462,15 @@ export default function HomePage() {
           <div className="flex items-center justify-center gap-3 pt-1">
             <button
               onClick={handleOpenAllRooms}
-              className="flex items-center gap-2 rounded-xl border border-purple-400/20 bg-[#241a3d] px-4 py-2.5 text-xs font-bold text-purple-100 hover:bg-[#2f2250] transition"
+              className="theme-sub flex items-center gap-2 rounded-xl border border-purple-400/20 px-4 py-2.5 text-xs font-bold hover:brightness-110 transition"
             >
-              <Users className="h-4 w-4 text-purple-300" /> All rooms
+              <Users className="h-4 w-4 text-purple-400" /> All rooms
             </button>
             <button
               onClick={() => createNewRoom(true)}
-              className="flex items-center gap-2 rounded-xl border border-purple-400/20 bg-[#241a3d] px-4 py-2.5 text-xs font-bold text-purple-100 hover:bg-[#2f2250] transition"
+              className="theme-sub flex items-center gap-2 rounded-xl border border-purple-400/20 px-4 py-2.5 text-xs font-bold hover:brightness-110 transition"
             >
-              <KeyRound className="h-4 w-4 text-purple-300" /> Create a private
+              <KeyRound className="h-4 w-4 text-purple-400" /> Create a private
               game
             </button>
           </div>
@@ -399,11 +484,11 @@ export default function HomePage() {
               onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
               placeholder="Nhập mã phòng (VD: AB12CD)..."
               maxLength={6}
-              className="flex-1 rounded-xl border border-white/10 bg-[#1a132b] px-3.5 py-2.5 text-xs font-bold tracking-widest text-white uppercase placeholder:normal-case placeholder:tracking-normal placeholder:font-normal placeholder:text-gray-500 focus:border-purple-400 focus:outline-none"
+              className="theme-panel flex-1 rounded-xl border border-white/10 px-3.5 py-2.5 text-xs font-bold tracking-widest uppercase placeholder:normal-case placeholder:tracking-normal placeholder:font-normal placeholder:text-gray-500 focus:border-purple-400 focus:outline-none"
             />
             <button
               type="submit"
-              className="flex items-center gap-1 rounded-xl bg-white/10 px-3.5 py-2.5 text-xs font-bold text-white hover:bg-white/20 transition"
+              className="flex items-center gap-1 rounded-xl bg-[#7c4dff] px-3.5 py-2.5 text-xs font-bold text-white hover:bg-[#8d62ff] transition"
             >
               <LogIn className="h-3.5 w-3.5" /> Vào
             </button>
@@ -412,11 +497,11 @@ export default function HomePage() {
       </div>
 
       {error && (
-        <div className="fixed bottom-6 z-30 flex items-center gap-4 rounded-2xl border border-purple-400/25 bg-[#221938]/95 px-5 py-3.5 text-left shadow-2xl backdrop-blur-md">
+        <div className="theme-panel fixed bottom-6 z-30 flex items-center gap-4 rounded-2xl border border-purple-400/25 px-5 py-3.5 text-left shadow-2xl backdrop-blur-md">
           <div>
             <div className="text-xs font-bold text-white">{error}</div>
             <div className="text-[11px] text-gray-400">
-              Hãy kiểm tra lại mã 6 ký tự hoặc tạo phòng mới.
+              Hãy kiểm tra lại hoặc tạo phòng mới.
             </div>
           </div>
           <button
@@ -428,10 +513,9 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* Modal Danh sách phòng công khai (tự động lọc sạch phòng ma!) */}
       {showRoomsModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-3xl border border-purple-500/30 bg-[#181229] p-5 shadow-2xl space-y-4">
+          <div className="theme-panel w-full max-w-md rounded-3xl border border-purple-500/30 p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div className="flex items-center gap-2 text-base font-extrabold text-white">
                 <Users className="h-5 w-5 text-purple-400" /> Phòng đang mở
@@ -483,7 +567,7 @@ export default function HomePage() {
                   return (
                     <div
                       key={r.id}
-                      className="flex items-center justify-between rounded-2xl border border-white/10 bg-[#211938] px-4 py-3"
+                      className="theme-sub flex items-center justify-between rounded-2xl border border-white/10 px-4 py-3"
                     >
                       <div className="min-w-0 pr-2">
                         <div className="flex items-center gap-2">
@@ -494,7 +578,7 @@ export default function HomePage() {
                             {mapObj.name}
                           </span>
                         </div>
-                        <div className="text-[11px] text-emerald-300/90">
+                        <div className="text-[11px] text-emerald-400">
                           Đang online: {activeCount}/{r.rules?.maxPlayers || 4}
                         </div>
                       </div>
@@ -503,7 +587,7 @@ export default function HomePage() {
                           <button
                             onClick={() => handleDeleteRoomFromList(r.id)}
                             title="Xóa phòng này"
-                            className="rounded-xl bg-rose-500/15 p-2 text-rose-300 hover:bg-rose-500/30 transition"
+                            className="rounded-xl bg-rose-500/15 p-2 text-rose-400 hover:bg-rose-500/30 transition"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>

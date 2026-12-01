@@ -7,13 +7,26 @@ export function formatVNDShort(amount?: number): string {
 
   if (abs >= 1_000_000_000) {
     const ty = abs / 1_000_000_000;
-    return `${sign}${Number.isInteger(ty) ? ty : ty.toFixed(2).replace(/\.?0+$/, "")} Tỷ`;
+    const str = Number.isInteger(ty)
+      ? String(ty)
+      : ty.toFixed(2).replace(/\.?0+$/, "").replace(".", ",");
+    return `${sign}${str} Tỷ`;
   }
   if (abs >= 1_000_000) {
     const tr = abs / 1_000_000;
-    return `${sign}${Number.isInteger(tr) ? tr : tr.toFixed(1).replace(/\.0$/, "")} Tr`;
+    const str = Number.isInteger(tr)
+      ? String(tr)
+      : tr.toFixed(2).replace(/\.?0+$/, "").replace(".", ",");
+    return `${sign}${str} Tr`;
   }
   return `${sign}${Math.round(abs / 1_000)} K`;
+}
+
+export function formatMoneyDelta(delta: number): string {
+  if (delta === 0) return "";
+  const prefix = delta > 0 ? "+" : "-";
+  const clean = formatVNDShort(Math.abs(delta));
+  return `${prefix}${clean}`;
 }
 
 export function formatVNDFull(amount: number): string {
