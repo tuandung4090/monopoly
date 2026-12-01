@@ -9,6 +9,7 @@ import {
   LogEntry,
   Player,
   PropertyState,
+  TaiXiuChoice,
   Tile,
   TradeOffer,
 } from "@/types/game";
@@ -16,6 +17,7 @@ import {
 export const PASS_START_BONUS = 20_000_000; // Đi ngang qua ô Bắt đầu: +20 Triệu
 export const EXACT_START_BONUS = 30_000_000; // Đáp dừng ĐÚNG tại ô Bắt đầu: +30 Triệu
 export const JAIL_FINE = 5_000_000;
+export const TAI_XIU_STAKE = 5_000_000;
 
 export const TURN_LIMIT_MS = 3 * 60 * 1000;
 
@@ -33,6 +35,41 @@ export const PLAYER_COLORS = [
   "#f472b6", // Hồng phấn
   "#8b5cf6", // Tím Hoàng gia
 ];
+
+// Tính gợi ý số tiền khởi điểm hợp lý theo độ lớn bản đồ & giá ô đất đắt nhất
+export function getRecommendedStartingCash(map: GameMap): {
+  recommended: number;
+  recommendedTr: number;
+  maxTileName: string;
+  maxTilePrice: number;
+  multiplierText: string;
+} {
+  let maxTile: Tile | null = null;
+  let buyableCount = 0;
+  for (const t of map.tiles) {
+    if (t.price) {
+      buyableCount++;
+      if (!maxTile || t.price > (maxTile.price || 0)) {
+        maxTile = t;
+      }
+    }
+  }
+  const maxPrice = maxTile?.price || 40_000_000;
+  // Bản đồ 40 ô chuẩn gấp ~3.75 lần ô đắt nhất (VD: 40Tr -> 150Tr); bản đồ càng nhiều đất (44..60 ô) tăng hệ số lên ~4.2x..5.7x
+  const factor = 3.75 + Math.max(0, buyableCount - 28) * 0.075;
+  const rawTr = Math.round((maxPrice * factor) / 10_000_000) * 10;
+  const recommendedTr = Math.max(100, rawTr);
+  const recommended = recommendedTr * 1_000_000;
+  const actualMult = (recommended / maxPrice).toFixed(1);
+
+  return {
+    recommended,
+    recommendedTr,
+    maxTileName: maxTile?.name || "Đô thị trung tâm",
+    maxTilePrice: maxPrice,
+    multiplierText: `gấp ~${actualMult} lần ô đắt nhất (${maxTile?.name || ""})`,
+  };
+}
 
 function getMap(mapId: string): GameMap {
   return MAPS.find((m) => m.id === mapId) || MAPS[0];
@@ -79,9 +116,9 @@ function nextDeadline(): number {
   return Date.now() + TURN_LIMIT_MS;
 }
 
-// Chuyển lượt sang người chơi kế tiếp; nếu người đó đang nghỉ dưỡng (vacationTurns > 0) thì tự động trừ lượt nghỉ và skip qua người tiếp theo!
 function advanceToNextPlayer(state: GameState): GameState {
   state.activeCard = null;
+  state.taiXiuDuel = null;
   state.doublesCount = 0;
   state.rolledDouble = false;
   state.pendingMove = null;
@@ -164,8 +201,11 @@ export function createInitialGameState(
     turnPhase: "roll",
     turnDeadline: nextDeadline(),
     vacationPot: 0,
+    chanceIndex: 0,
+    treasureIndex: 0,
     activeCard: null,
     auction: null,
+    taiXiuDuel: null,
     trades: [],
     logs: addLog(
       [],
@@ -238,7 +278,6 @@ function calculateRent(
   const prop = state.properties[tile.id];
   if (!prop || prop.mortgaged) return 0;
 
-  // LUẬT MỚI CỐ ĐỊNH: Chủ nhà đang ở trong Tù thì khách đến KHÔNG cần phải trả tiền thuê!
   const owner = state.players.find((p) => p.id === ownerId);
   if (owner?.inPrison) return 0;
 
@@ -309,14 +348,13 @@ function resolveLanding(state: GameState, diceSum: number): GameState {
     state.lastEvent = "jail";
     state.logs = addLog(
       state.logs,
-      `bị cảnh sát bắt vào khu GIAM GIỮ NHÀ TÙ!`,
+      `bị bắt VÀO TÙ — "Bạn đã chạy quá nhanh nhưng phải chịu thôi...!"`,
       "bad",
       player
     );
     return state;
   }
 
-  // TRẠM NGHỈ DƯỠNG: Lấy hết toàn bộ tiền Hũ Nghỉ Dưỡng đang tích lũy + tự hủy hành động + nghỉ 1 lượt & tự động skip qua người khác!
   if (tile.type === "vacation") {
     if (state.vacationPot > 0) {
       const pot = state.vacationPot;
@@ -344,7 +382,6 @@ function resolveLanding(state: GameState, diceSum: number): GameState {
     return advanceToNextPlayer(state);
   }
 
-  // Ô THUẾ: Thuế TNCN trừ 10% tiền hiện có của người chơi; TẤT CẢ tiền bị trừ cho Ngân hàng đều bỏ hết vào Hũ Nghỉ Dưỡng!
   if (tile.type === "tax") {
     let fee = 0;
     if (tile.taxPercent) {
@@ -377,15 +414,25 @@ function resolveLanding(state: GameState, diceSum: number): GameState {
     return state;
   }
 
+  // RÚT THẺ THEO ĐÚNG THỨ TỰ TUẦN TỰ (KHÍ VẬN & CƠ HỘI ĐỀU LẦN LƯỢT TỪ ĐẦU ĐẾN CUỐI BỘ!)
   if (tile.type === "chance" || tile.type === "treasure") {
-    const deck = tile.type === "chance" ? CHANCE_CARDS : TREASURE_CARDS;
-    const card: Card = structuredClone(
-      deck[Math.floor(Math.random() * deck.length)]
-    );
+    const isChance = tile.type === "chance";
+    const deck = isChance ? CHANCE_CARDS : TREASURE_CARDS;
+    const seqIdx = isChance
+      ? state.chanceIndex || 0
+      : state.treasureIndex || 0;
+    const card: Card = structuredClone(deck[seqIdx % deck.length]);
+
+    if (isChance) {
+      state.chanceIndex = seqIdx + 1;
+    } else {
+      state.treasureIndex = seqIdx + 1;
+    }
+
     state.activeCard = card;
     state.logs = addLog(
       state.logs,
-      `mở ${tile.type === "treasure" ? "Rương Khí Vận" : "Thẻ Cơ Hội"} "${card.title}" — ${card.description}`,
+      `rút ${isChance ? "Thẻ Cơ Hội" : "Rương Khí Vận"} #${(seqIdx % deck.length) + 1}: "${card.title}" — ${card.description}`,
       "special",
       player
     );
@@ -452,7 +499,7 @@ function resolveLanding(state: GameState, diceSum: number): GameState {
 function applyCardEffect(
   state: GameState,
   card: Card,
-  diceSum: number
+  _diceSum: number
 ): GameState {
   const map = getMap(state.mapId);
   const totalTiles = map.tiles.length;
@@ -461,6 +508,42 @@ function applyCardEffect(
   const ef = card.effect;
   state.turnDeadline = nextDeadline();
 
+  // LÁ CƠ HỘI ĐẶC BIỆT: "TÀI XỈU NGAY!" — KÉO 1 ĐỐI THỦ VÀO LÃNH ĐỊA TỬ CHIẾN 1V1 (KIỂU ULTI ISO VALORANT)
+  if (ef.type === "tai_xiu_duel") {
+    const opponents = state.players.filter(
+      (p) => !p.bankrupt && p.id !== player.id
+    );
+    if (opponents.length === 0) {
+      state.turnPhase = "end";
+      return state;
+    }
+    state.activeCard = null;
+    state.turnPhase = "duel";
+    state.lastEvent = "trade";
+    const autoTarget = opponents.length === 1 ? opponents[0] : null;
+    state.taiXiuDuel = {
+      id: `duel_${Date.now().toString(36)}`,
+      dealerId: player.id,
+      targetId: autoTarget ? autoTarget.id : null,
+      stake: ef.stake || TAI_XIU_STAKE,
+      stage: autoTarget ? "pick_choice" : "select_target",
+      choice: null,
+      dice: null,
+      outcome: null,
+      winnerId: null,
+    };
+    if (autoTarget) {
+      state.logs = addLog(
+        state.logs,
+        `khai mở Lãnh Địa TÀI XỈU 1v1 — cưỡng chế kéo đối thủ vào sới cược ${formatVNDFull(ef.stake || TAI_XIU_STAKE)}:`,
+        "special",
+        player,
+        autoTarget
+      );
+    }
+    return state;
+  }
+
   if (ef.type === "get_out_of_jail_free") {
     player.jailFreeCards = (player.jailFreeCards || 0) + 1;
     state.lastEvent = "coin";
@@ -468,7 +551,6 @@ function applyCardEffect(
     return state;
   }
 
-  // Nếu thẻ trừ tiền nộp cho Ngân hàng -> bỏ toàn bộ vào Hũ Nghỉ Dưỡng!
   if (ef.type === "money") {
     player.money += ef.amount;
     if (ef.amount < 0) {
@@ -590,7 +672,185 @@ function applyCardEffect(
   return state;
 }
 
-// ==================== LUẬT NHÀ TÙ (TRẢ 5 TR / BẮT BUỘC TRẢ SAU 3 LƯỢT / VÉ RA TÙ KHÍ VẬN) ====================
+// ==================== LÃNH ĐỊA TỬ CHIẾN TÀI XỈU 1V1 (KIỂU ULTI ISO VALORANT) ====================
+
+export function selectTaiXiuTarget(
+  prev: GameState,
+  actorId: string,
+  targetId: string
+): GameState {
+  if (
+    prev.phase !== "playing" ||
+    prev.turnPhase !== "duel" ||
+    !prev.taiXiuDuel ||
+    prev.taiXiuDuel.stage !== "select_target"
+  ) {
+    return prev;
+  }
+  if (prev.taiXiuDuel.dealerId !== actorId || actorId === targetId) return prev;
+
+  const state = cloneState(prev);
+  const dealer = state.players.find((p) => p.id === actorId && !p.bankrupt);
+  const target = state.players.find((p) => p.id === targetId && !p.bankrupt);
+  if (!dealer || !target || !state.taiXiuDuel) return prev;
+
+  state.taiXiuDuel.targetId = target.id;
+  state.taiXiuDuel.stage = "pick_choice";
+  state.turnDeadline = nextDeadline();
+  state.lastEvent = "jail";
+  state.logs = addLog(
+    state.logs,
+    `tung Lãnh Địa TÀI XỈU 1v1 — cưỡng chế kéo đối thủ vào sới cược ${formatVNDFull(state.taiXiuDuel.stake)}:`,
+    "special",
+    dealer,
+    target
+  );
+  return state;
+}
+
+function choiceLabelVN(c: TaiXiuChoice): string {
+  if (c === "tai") return "TÀI (11–17)";
+  if (c === "xiu") return "XỈU (4–10)";
+  return "BÃO (Bộ ba)";
+}
+
+export function submitTaiXiuChoice(
+  prev: GameState,
+  actorId: string,
+  choice: TaiXiuChoice
+): GameState {
+  if (
+    prev.phase !== "playing" ||
+    prev.turnPhase !== "duel" ||
+    !prev.taiXiuDuel ||
+    prev.taiXiuDuel.stage !== "pick_choice"
+  ) {
+    return prev;
+  }
+  if (prev.taiXiuDuel.targetId !== actorId) return prev;
+
+  const state = cloneState(prev);
+  const duel = state.taiXiuDuel!;
+  const dealer = state.players.find((p) => p.id === duel.dealerId);
+  const target = state.players.find((p) => p.id === duel.targetId);
+  if (!dealer || !target) return prev;
+
+  const d1 = Math.floor(Math.random() * 6) + 1;
+  const d2 = Math.floor(Math.random() * 6) + 1;
+  const d3 = Math.floor(Math.random() * 6) + 1;
+  const sum = d1 + d2 + d3;
+  const isBao = d1 === d2 && d2 === d3;
+  const outcome: TaiXiuChoice = isBao ? "bao" : sum >= 11 ? "tai" : "xiu";
+
+  const stake = duel.stake || TAI_XIU_STAKE;
+  const targetWon = choice === outcome;
+
+  if (targetWon) {
+    // Người bị cưỡng chế đoán đúng -> thắng +5 Tr từ Nhà Cái!
+    dealer.money -= stake;
+    target.money += stake;
+    duel.winnerId = target.id;
+    state.lastEvent = "win";
+    state.logs = addLog(
+      state.logs,
+      `chọn ${choiceLabelVN(choice)} → mở 3 xúc xắc [${d1}-${d2}-${d3} = ${sum} • ${choiceLabelVN(outcome)}]: ĐOÁN ĐÚNG! Thắng +${formatVNDFull(stake)} từ Nhà Cái`,
+      "good",
+      target,
+      dealer
+    );
+  } else {
+    // Ra Bão (khi chọn Tài/Xỉu) hoặc ra ngược lựa chọn -> Nhà Cái ăn +5 Tr!
+    target.money -= stake;
+    dealer.money += stake;
+    duel.winnerId = dealer.id;
+    state.lastEvent = "rent";
+    state.logs = addLog(
+      state.logs,
+      `(Nhà Cái) thắng sới Tài Xỉu [${d1}-${d2}-${d3} = ${sum} • ${choiceLabelVN(outcome)}] khi đối thủ chọn ${choiceLabelVN(choice)} — thu +${formatVNDFull(stake)} từ`,
+      "good",
+      dealer,
+      target
+    );
+  }
+
+  duel.choice = choice;
+  duel.dice = [d1, d2, d3];
+  duel.outcome = outcome;
+  duel.stage = "revealed";
+  state.turnDeadline = nextDeadline();
+  return state;
+}
+
+export function closeTaiXiuDuel(prev: GameState): GameState {
+  if (prev.turnPhase !== "duel" || !prev.taiXiuDuel) return prev;
+  const state = cloneState(prev);
+  state.taiXiuDuel = null;
+  state.turnPhase = "end";
+  state.turnDeadline = nextDeadline();
+  return state;
+}
+
+// ==================== RỜI PHÒNG GIỮA TRẬN SẠCH SẼ ====================
+
+export function removePlayerFromMatch(
+  prev: GameState,
+  leavingPlayerId: string
+): GameState {
+  const state = cloneState(prev);
+  const pIdx = state.players.findIndex((p) => p.id === leavingPlayerId);
+  if (pIdx === -1) return prev;
+  const player = state.players[pIdx];
+  if (player.bankrupt) return prev;
+
+  player.bankrupt = true;
+  player.money = 0;
+
+  Object.keys(state.properties).forEach((k) => {
+    const id = Number(k);
+    if (state.properties[id].ownerId === player.id) {
+      delete state.properties[id];
+    }
+  });
+
+  state.trades = (state.trades || []).filter(
+    (t) => t.fromPlayerId !== player.id && t.toPlayerId !== player.id
+  );
+
+  if (
+    state.taiXiuDuel &&
+    (state.taiXiuDuel.dealerId === player.id ||
+      state.taiXiuDuel.targetId === player.id)
+  ) {
+    state.taiXiuDuel = null;
+    if (state.turnPhase === "duel") state.turnPhase = "end";
+  }
+
+  state.logs = addLog(state.logs, `đã rời khỏi phòng chơi.`, "bad", player);
+
+  const alive = state.players.filter((p) => !p.bankrupt);
+  if (alive.length <= 1) {
+    state.phase = "finished";
+    state.winnerId = alive[0]?.id || null;
+    state.turnDeadline = null;
+    if (alive[0]) {
+      state.logs = addLog(
+        state.logs,
+        `TRỞ THÀNH TỶ PHÚ CHIẾN THẮNG!`,
+        "special",
+        alive[0]
+      );
+    }
+    return state;
+  }
+
+  if (state.currentPlayerIndex === pIdx) {
+    state.auction = null;
+    return advanceToNextPlayer(state);
+  }
+  return state;
+}
+
+// ==================== LUẬT NHÀ TÙ ====================
 
 export function payJailFine(prev: GameState): GameState {
   const state = cloneState(prev);
@@ -687,7 +947,7 @@ export function waitInPrison(prev: GameState): GameState {
   return state;
 }
 
-// ==================== DI CHUYỂN 2 BƯỚC: KHỞI HÀNH NHẢY Ô -> ĐI XONG MỚI TÍNH TIỀN & GHI LỊCH SỬ! ====================
+// ==================== DI CHUYỂN 2 BƯỚC: ĐI XONG MỚI TÍNH TIỀN & GHI LỊCH SỬ ====================
 
 function beginMovementWithDice(
   state: GameState,
@@ -719,7 +979,7 @@ function beginMovementWithDice(
       state.pendingMove = null;
       state.logs = addLog(
         state.logs,
-        `đổ đôi 3 lần liên tiếp [${d1}-${d2}] → bị bắt VÀO TÙ!`,
+        `đổ đôi 3 lần liên tiếp [${d1}-${d2}] → bị bắt VÀO TÙ! ("Bạn đã chạy quá nhanh nhưng phải chịu thôi...!")`,
         "bad",
         player
       );
@@ -733,7 +993,6 @@ function beginMovementWithDice(
   const oldPos = player.position;
   const newPos = (oldPos + sum) % totalTiles;
 
-  // CHƯA CỘNG/TRỪ TIỀN VÀ CHƯA GHI LỊCH SỬ ĐÍCH ĐẾN — Đợi quân cờ nhảy xong tới ô mới xử lý tại completeMovement!
   state.turnPhase = "moving";
   state.pendingMove = {
     from: oldPos,
@@ -754,7 +1013,6 @@ function beginMovementWithDice(
   return state;
 }
 
-// ĐƯỢC GỌI NGAY KHI QUÂN CỜ NHẢY TỚI Ô ĐÍCH: Lúc này mới ghi lịch sử, cộng +20Tr/+30Tr Bắt Đầu và tính tiền thuê/thuế/thẻ!
 export function completeMovement(prev: GameState): GameState {
   if (
     prev.phase !== "playing" ||
@@ -783,7 +1041,6 @@ export function completeMovement(prev: GameState): GameState {
     );
   }
 
-  // KIỂM TRA Ô BẮT ĐẦU: Dừng ĐÚNG tại ô Bắt Đầu (ô 0) nhận +30 Triệu; Đi ngang vượt qua ô Bắt Đầu nhận +20 Triệu!
   if (pm.to === 0 && (!pm.isCardMove || pm.passStartBonus !== false)) {
     player.money += EXACT_START_BONUS;
     state.lastEvent = "pass_start";
@@ -810,7 +1067,6 @@ export function completeMovement(prev: GameState): GameState {
   return resolveLanding(state, pm.d1 + pm.d2);
 }
 
-// BƯỚC 1 (Khi bật Nặn bát thủ công): Xóc xúc xắc nằm sẵn dưới bát sứ trắng, chưa ghi lịch sử!
 export function shakeBowlForRoll(prev: GameState): GameState {
   if (prev.phase !== "playing" || prev.turnPhase !== "roll") return prev;
   const current = prev.players[prev.currentPlayerIndex];
@@ -827,7 +1083,6 @@ export function shakeBowlForRoll(prev: GameState): GameState {
   return state;
 }
 
-// BƯỚC 2 (Khi người chơi kéo mở bát xong): Cho quân cờ bắt đầu nhảy từng ô!
 export function revealBowlAndMove(prev: GameState): GameState {
   if (prev.phase !== "playing" || prev.turnPhase !== "squeeze") return prev;
   const state = cloneState(prev);
@@ -835,7 +1090,6 @@ export function revealBowlAndMove(prev: GameState): GameState {
   return beginMovementWithDice(state, d1, d2);
 }
 
-// Tung xúc xắc & tự mở bát khởi hành nhảy ô
 export function rollDiceAndMove(prev: GameState): GameState {
   if (prev.phase !== "playing") return prev;
   if (prev.turnPhase === "squeeze") return revealBowlAndMove(prev);
@@ -1338,6 +1592,7 @@ export function endTurn(prev: GameState): GameState {
   if (current.money < 0) return prev;
 
   state.activeCard = null;
+  state.taiXiuDuel = null;
   state.turnDeadline = nextDeadline();
 
   if (state.rolledDouble && !current.inPrison && !(current.vacationTurns || 0)) {
@@ -1373,6 +1628,7 @@ export function declareBankruptcy(prev: GameState): GameState {
   state.trades = (state.trades || []).filter(
     (t) => t.fromPlayerId !== player.id && t.toPlayerId !== player.id
   );
+  state.taiXiuDuel = null;
   state.lastEvent = "bad";
   state.logs = addLog(state.logs, `đã tuyên bố PHÁ SẢN!`, "bad", player);
 
@@ -1404,6 +1660,22 @@ export function handleTurnTimeout(prev: GameState): GameState {
   let state = cloneState(prev);
   state.activeCard = null;
   const player = state.players[state.currentPlayerIndex];
+
+  if (state.turnPhase === "duel" && state.taiXiuDuel) {
+    if (state.taiXiuDuel.stage === "select_target") {
+      const opp = state.players.find(
+        (p) => !p.bankrupt && p.id !== state.taiXiuDuel!.dealerId
+      );
+      if (opp) {
+        state = selectTaiXiuTarget(state, state.taiXiuDuel.dealerId, opp.id);
+      }
+    }
+    if (state.taiXiuDuel?.stage === "pick_choice" && state.taiXiuDuel.targetId) {
+      state = submitTaiXiuChoice(state, state.taiXiuDuel.targetId, "tai");
+    }
+    state = closeTaiXiuDuel(state);
+    return player.money >= 0 ? endTurn(state) : state;
+  }
 
   if (state.turnPhase === "moving") {
     return completeMovement(state);
@@ -1539,6 +1811,38 @@ export function stepBotActions(prev: GameState): GameState {
   if (prev.phase !== "playing") return prev;
   const map = getMap(prev.mapId);
 
+  // Xử lý Lãnh Địa TÀI XỈU 1v1 khi Nhà Cái hoặc Người bị cưỡng chế là Bot!
+  if (prev.turnPhase === "duel" && prev.taiXiuDuel) {
+    const duel = prev.taiXiuDuel;
+    const dealer = prev.players.find((p) => p.id === duel.dealerId);
+    const target = duel.targetId
+      ? prev.players.find((p) => p.id === duel.targetId)
+      : null;
+
+    if (duel.stage === "select_target" && dealer?.isBot) {
+      const candidates = prev.players
+        .filter((p) => !p.bankrupt && p.id !== dealer.id)
+        .sort((a, b) => b.money - a.money);
+      if (candidates[0]) {
+        return selectTaiXiuTarget(prev, dealer.id, candidates[0].id);
+      }
+      return closeTaiXiuDuel(prev);
+    }
+
+    if (duel.stage === "pick_choice" && target?.isBot) {
+      const roll = Math.random();
+      const botPick: TaiXiuChoice =
+        roll < 0.46 ? "tai" : roll < 0.92 ? "xiu" : "bao";
+      return submitTaiXiuChoice(prev, target.id, botPick);
+    }
+
+    if (duel.stage === "revealed" && dealer?.isBot) {
+      return closeTaiXiuDuel(prev);
+    }
+
+    return prev;
+  }
+
   for (const trade of prev.trades || []) {
     const target = prev.players.find(
       (p) => p.id === trade.toPlayerId && p.isBot && !p.bankrupt
@@ -1606,7 +1910,6 @@ export function stepBotActions(prev: GameState): GameState {
   const player = prev.players[prev.currentPlayerIndex];
   if (!player || !player.isBot || player.bankrupt) return prev;
 
-  // Nếu Bot rút thẻ di chuyển (turnPhase === "moving"), đợi nhảy tới ô đích rồi mới đóng thẻ!
   if (prev.turnPhase === "moving") {
     return completeMovement(prev);
   }

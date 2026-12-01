@@ -2,7 +2,18 @@ import { Card } from "@/types/game";
 
 const M = 1_000_000;
 
+// CÁC THẺ CƠ HỘI SẼ ĐƯỢC RÚT LẦN LƯỢT THEO ĐÚNG THỨ TỰ (1 → hết bộ → quay vòng lại từ đầu)
 export const CHANCE_CARDS: Card[] = [
+  {
+    id: "c_taixiu",
+    deck: "chance",
+    title: "TÀI XỈU NGAY!",
+    description:
+      "Khai mở Lãnh Địa Tử Chiến 1v1! Bạn làm Nhà Cái và được chỉ định 1 người chơi bất kỳ vào sới 3 xúc xắc (cược bắt buộc 5 Triệu ₫: đối thủ chọn Tài / Xỉu / Bão).",
+    image:
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1c/6sided_dice_%28cropped%29.jpg/500px-6sided_dice_%28cropped%29.jpg",
+    effect: { type: "tai_xiu_duel", stake: 5 * M },
+  },
   {
     id: "c1",
     deck: "chance",
@@ -11,6 +22,15 @@ export const CHANCE_CARDS: Card[] = [
     image:
       "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/48/Cathay_Pacific_-_A330-300_-_Business_Class_%288108289508%29.jpg/500px-Cathay_Pacific_-_A330-300_-_Business_Class_%288108289508%29.jpg",
     effect: { type: "move_to", tileId: 0, passStartBonus: true },
+  },
+  {
+    id: "c4",
+    deck: "chance",
+    title: "Trúng cổ phiếu công nghệ",
+    description: "Lãi đậm! Ngân hàng chi trả cổ tức +15 Triệu ₫.",
+    image:
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/78/New_York_Stock_Exchange_Facade_2015.jpg/500px-New_York_Stock_Exchange_Facade_2015.jpg",
+    effect: { type: "money", amount: 15 * M },
   },
   {
     id: "c2",
@@ -22,22 +42,24 @@ export const CHANCE_CARDS: Card[] = [
     effect: { type: "move_relative", steps: -3 },
   },
   {
+    id: "c_taixiu_2",
+    deck: "chance",
+    title: "TÀI XỈU NGAY!",
+    description:
+      "Lãnh Địa Quyết Đấu 1v1 mở ra! Bạn làm Nhà Cái, kéo 1 đối thủ vào sới 3 xúc xắc đấu cược bắt buộc 5 Triệu ₫!",
+    image:
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1c/6sided_dice_%28cropped%29.jpg/500px-6sided_dice_%28cropped%29.jpg",
+    effect: { type: "tai_xiu_duel", stake: 5 * M },
+  },
+  {
     id: "c3",
     deck: "chance",
     title: "Vi phạm luật giao thông",
-    description: "Vào thẳng NHÀ TÙ, không nhận tiền qua ô Bắt đầu.",
+    description:
+      "Bạn đã chạy quá nhanh nhưng phải chịu thôi...! Vào thẳng NHÀ TÙ!",
     image:
       "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ed/Washington_DC_Metropolitan_Police_Department_Dodge_Charger_No._1605.jpg/500px-Washington_DC_Metropolitan_Police_Department_Dodge_Charger_No._1605.jpg",
     effect: { type: "go_to_prison" },
-  },
-  {
-    id: "c4",
-    deck: "chance",
-    title: "Trúng cổ phiếu công nghệ",
-    description: "Lãi đậm! Ngân hàng chi trả cổ tức +15 Triệu ₫.",
-    image:
-      "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/78/New_York_Stock_Exchange_Facade_2015.jpg/500px-New_York_Stock_Exchange_Facade_2015.jpg",
-    effect: { type: "money", amount: 15 * M },
   },
   {
     id: "c5",
@@ -53,7 +75,8 @@ export const CHANCE_CARDS: Card[] = [
     id: "c6",
     deck: "chance",
     title: "Chuyến bay tới trung tâm kinh tế",
-    description: "Tiến thẳng tới Đô thị đắt giá nhất cuối bàn cờ. Qua Bắt đầu cộng 20 Triệu ₫.",
+    description:
+      "Tiến thẳng tới Đô thị đắt giá nhất cuối bàn cờ. Qua Bắt đầu cộng 20 Triệu ₫.",
     image:
       "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/86/Ho_Chi_Minh_City%2C_City_Hall%2C_2020-01_CN-03.jpg/500px-Ho_Chi_Minh_City%2C_City_Hall%2C_2020-01_CN-03.jpg",
     effect: { type: "move_to", tileId: -1, passStartBonus: true },
@@ -62,7 +85,7 @@ export const CHANCE_CARDS: Card[] = [
     id: "c7",
     deck: "chance",
     title: "Phạt tốc độ cao tốc",
-    description: "Nộp phạt nguội 5 Triệu ₫ vào ngân sách.",
+    description: "Nộp phạt nguội 5 Triệu ₫ vào Hũ Nghỉ dưỡng.",
     image:
       "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/77/US_131%2C_M-6%2C_68th_St_interchange.jpg/500px-US_131%2C_M-6%2C_68th_St_interchange.jpg",
     effect: { type: "money", amount: -5 * M },
@@ -79,7 +102,17 @@ export const CHANCE_CARDS: Card[] = [
   },
 ];
 
+// CÁC THẺ KHÍ VẬN SẼ ĐƯỢC RÚT LẦN LƯỢT THEO ĐÚNG THỨ TỰ (1 → hết bộ → quay vòng lại từ đầu)
 export const TREASURE_CARDS: Card[] = [
+  {
+    id: "t1",
+    deck: "treasure",
+    title: "Trúng vé số kiến thiết",
+    description: "Thần tài gõ cửa! Nhận ngay 20 Triệu ₫.",
+    image:
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f7/Texas_Lottery_drawing.jpg/500px-Texas_Lottery_drawing.jpg",
+    effect: { type: "money", amount: 20 * M },
+  },
   {
     id: "t0",
     deck: "treasure",
@@ -89,15 +122,6 @@ export const TREASURE_CARDS: Card[] = [
     image:
       "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/60/Solex_99_30_padlock_with_keys_%28DSCF2659%29.jpg/500px-Solex_99_30_padlock_with_keys_%28DSCF2659%29.jpg",
     effect: { type: "get_out_of_jail_free" },
-  },
-  {
-    id: "t1",
-    deck: "treasure",
-    title: "Trúng vé số kiến thiết",
-    description: "Thần tài gõ cửa! Nhận ngay 20 Triệu ₫.",
-    image:
-      "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f7/Texas_Lottery_drawing.jpg/500px-Texas_Lottery_drawing.jpg",
-    effect: { type: "money", amount: 20 * M },
   },
   {
     id: "t2",
@@ -121,7 +145,7 @@ export const TREASURE_CARDS: Card[] = [
     id: "t4",
     deck: "treasure",
     title: "Khám sức khỏe tổng quát",
-    description: "Thanh toán viện phí 8 Triệu ₫.",
+    description: "Thanh toán viện phí 8 Triệu ₫ (góp vào Hũ Nghỉ dưỡng).",
     image:
       "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/88/Hospital-de-Bellvitge.jpg/500px-Hospital-de-Bellvitge.jpg",
     effect: { type: "money", amount: -8 * M },
@@ -139,7 +163,8 @@ export const TREASURE_CARDS: Card[] = [
     id: "t6",
     deck: "treasure",
     title: "Tài trợ học bổng đại học",
-    description: "Chi trả 10 Triệu ₫ đóng góp quỹ giáo dục.",
+    description:
+      "Chi trả 10 Triệu ₫ đóng góp quỹ giáo dục (vào Hũ Nghỉ dưỡng).",
     image:
       "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4d/Columbia_University%2C_NYC_%28June_2014%29_-_09.JPG/500px-Columbia_University%2C_NYC_%28June_2014%29_-_09.JPG",
     effect: { type: "money", amount: -10 * M },

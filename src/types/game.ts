@@ -94,7 +94,8 @@ export interface Card {
     | { type: "go_to_prison" }
     | { type: "collect_from_all"; amount: number }
     | { type: "pay_per_house"; houseFee: number; hotelFee: number }
-    | { type: "get_out_of_jail_free" };
+    | { type: "get_out_of_jail_free" }
+    | { type: "tai_xiu_duel"; stake: number };
 }
 
 export interface LogEntry {
@@ -126,20 +127,27 @@ export interface AuctionState {
   passedPlayerIds: string[];
 }
 
+export type TaiXiuChoice = "tai" | "xiu" | "bao";
+
+// Lãnh Địa Tử Chiến TÀI XỈU 1v1 (Kiểu Ulti ISO trong Valorant)
+export interface TaiXiuDuelState {
+  id: string;
+  dealerId: string; // Người đạp trúng ô Cơ Hội = NHÀ CÁI (chủ lãnh địa)
+  targetId: string | null; // Người bị kéo vào lãnh địa = NGƯỜI CHƠI CƯỠNG CHẾ
+  stake: number; // Cố định 5.000.000 ₫
+  stage: "select_target" | "pick_choice" | "revealed";
+  choice: TaiXiuChoice | null;
+  dice: [number, number, number] | null;
+  outcome: TaiXiuChoice | null;
+  winnerId: string | null;
+}
+
 export interface LastMoveInfo {
   id: string;
   playerId: string;
   from: number;
   to: number;
   steps: number;
-}
-
-export interface LastPurchaseInfo {
-  id: string;
-  tileId: number;
-  playerId: string;
-  playerName: string;
-  color: string;
 }
 
 export interface PendingMoveInfo {
@@ -153,6 +161,14 @@ export interface PendingMoveInfo {
   passStartBonus?: boolean;
 }
 
+export interface LastPurchaseInfo {
+  id: string;
+  tileId: number;
+  playerId: string;
+  playerName: string;
+  color: string;
+}
+
 export interface GameState {
   phase: "lobby" | "playing" | "finished";
   mapId: string;
@@ -163,11 +179,21 @@ export interface GameState {
   dice: [number, number] | null;
   doublesCount: number;
   rolledDouble: boolean;
-  turnPhase: "roll" | "squeeze" | "moving" | "action" | "auction" | "end";
+  turnPhase:
+    | "roll"
+    | "squeeze"
+    | "moving"
+    | "action"
+    | "auction"
+    | "duel"
+    | "end";
   turnDeadline: number | null;
   vacationPot: number;
+  chanceIndex?: number;
+  treasureIndex?: number;
   activeCard: Card | null;
   auction: AuctionState | null;
+  taiXiuDuel?: TaiXiuDuelState | null;
   trades: TradeOffer[];
   logs: LogEntry[];
   winnerId: string | null;

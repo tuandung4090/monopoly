@@ -1,8 +1,54 @@
 @import "tailwindcss";
 
-:root {
+:root,
+[data-theme="purple"] {
   --background: #120d1d;
   --foreground: #f3f0ff;
+  --panel-bg: #181229;
+  --panel-sub: #211938;
+  --board-bg: #151024;
+  --center-bg: #130e22;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+}
+
+[data-theme="dark"] {
+  --background: #090a0f;
+  --foreground: #f4f6fb;
+  --panel-bg: #11131c;
+  --panel-sub: #191d2b;
+  --board-bg: #0e1017;
+  --center-bg: #0b0d13;
+  --border-subtle: rgba(255, 255, 255, 0.09);
+}
+
+[data-theme="light"] {
+  --background: #e8ecf5;
+  --foreground: #171426;
+  --panel-bg: #f7f9fc;
+  --panel-sub: #ebeef7;
+  --board-bg: #dfe5f2;
+  --center-bg: #eef2fa;
+  --border-subtle: rgba(30, 25, 60, 0.14);
+}
+
+[data-theme="emerald"] {
+  --background: #071715;
+  --foreground: #ecfdf5;
+  --panel-bg: #0d2420;
+  --panel-sub: #13332d;
+  --board-bg: #0a1f1b;
+  --center-bg: #081916;
+  --border-subtle: rgba(110, 231, 183, 0.14);
+}
+
+[data-theme="midnight"] {
+  --background: #081121;
+  --foreground: #eff6ff;
+  --panel-bg: #0f1c33;
+  --panel-sub: #162847;
+  --board-bg: #0c172b;
+  --center-bg: #091324;
+  --border-subtle: rgba(147, 197, 253, 0.14);
 }
 
 @theme inline {
@@ -13,9 +59,32 @@
 }
 
 body {
-  background: #120d1d;
-  color: #f3f0ff;
+  background: var(--background);
+  color: var(--foreground);
   font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+}
+
+/* Giao diện Sáng: tự chuyển chữ và khung phụ sang tông sáng dễ đọc, GIỮ NGUYÊN 100% màu các ô đất! */
+[data-theme="light"] .theme-shell {
+  color: #18142b;
+}
+[data-theme="light"] .theme-panel {
+  background-color: var(--panel-bg) !important;
+  border-color: rgba(30, 25, 60, 0.13) !important;
+  color: #18142b;
+  box-shadow: 0 6px 24px rgba(20, 20, 50, 0.07);
+}
+[data-theme="light"] .theme-sub {
+  background-color: var(--panel-sub) !important;
+  border-color: rgba(30, 25, 60, 0.1) !important;
+}
+[data-theme="light"] .theme-panel .text-white {
+  color: #171329 !important;
+}
+[data-theme="light"] .theme-panel .text-gray-300,
+[data-theme="light"] .theme-panel .text-gray-400,
+[data-theme="light"] .theme-panel .text-\[\#9b8ec0\] {
+  color: #4b4669 !important;
 }
 
 /* Thanh cuộn tối giản hiện đại */
@@ -40,29 +109,28 @@ body {
     transform: translateY(0px) rotateZ(0deg);
   }
   50% {
-    transform: translateY(-8px) rotateZ(2.5deg);
+    transform: translateY(-7px) rotateZ(2deg);
   }
 }
 
-/* Chuyển động xoay đảo quỹ đạo tốc độ cao của 2 cục xúc xắc đỏ trong lòng đĩa đen (chuẩn giây 00:06–00:07 trong video) */
 @keyframes ruby-orbit-left {
   0% {
     transform: translate3d(0px, 0px, 0px) scale(1) rotateZ(0deg);
   }
   16% {
-    transform: translate3d(26px, -22px, 28px) scale(1.16) rotateZ(95deg);
+    transform: translate3d(24px, -20px, 26px) scale(1.14) rotateZ(95deg);
   }
   33% {
-    transform: translate3d(38px, 16px, 14px) scale(1.08) rotateZ(200deg);
+    transform: translate3d(34px, 14px, 14px) scale(1.08) rotateZ(200deg);
   }
   50% {
-    transform: translate3d(-12px, 24px, 30px) scale(1.18) rotateZ(310deg);
+    transform: translate3d(-12px, 22px, 28px) scale(1.16) rotateZ(310deg);
   }
   68% {
-    transform: translate3d(-24px, -18px, 18px) scale(1.12) rotateZ(430deg);
+    transform: translate3d(-22px, -16px, 16px) scale(1.1) rotateZ(430deg);
   }
   85% {
-    transform: translate3d(14px, -8px, 8px) scale(1.05) rotateZ(520deg);
+    transform: translate3d(12px, -8px, 8px) scale(1.04) rotateZ(520deg);
   }
   100% {
     transform: translate3d(0px, 0px, 0px) scale(1) rotateZ(540deg);
@@ -74,26 +142,25 @@ body {
     transform: translate3d(0px, 0px, 0px) scale(1) rotateZ(0deg);
   }
   16% {
-    transform: translate3d(-28px, 20px, 26px) scale(1.16) rotateZ(-105deg);
+    transform: translate3d(-24px, 18px, 24px) scale(1.14) rotateZ(-105deg);
   }
   33% {
-    transform: translate3d(-36px, -18px, 16px) scale(1.1) rotateZ(-215deg);
+    transform: translate3d(-32px, -16px, 14px) scale(1.08) rotateZ(-215deg);
   }
   50% {
-    transform: translate3d(14px, -24px, 32px) scale(1.18) rotateZ(-330deg);
+    transform: translate3d(14px, -22px, 28px) scale(1.16) rotateZ(-330deg);
   }
   68% {
-    transform: translate3d(24px, 18px, 18px) scale(1.12) rotateZ(-440deg);
+    transform: translate3d(22px, 16px, 16px) scale(1.1) rotateZ(-440deg);
   }
   85% {
-    transform: translate3d(-12px, 8px, 8px) scale(1.05) rotateZ(-515deg);
+    transform: translate3d(-10px, 8px, 8px) scale(1.04) rotateZ(-515deg);
   }
   100% {
     transform: translate3d(0px, 0px, 0px) scale(1) rotateZ(-540deg);
   }
 }
 
-/* Bát sứ trắng ngà chụp nhanh khít xuống miệng đĩa vàng (chuẩn giây 00:08) */
 @keyframes porcelain-bowl-drop {
   0% {
     transform: translateY(-48px) scale(1.24);
@@ -109,7 +176,6 @@ body {
   }
 }
 
-/* Bát sứ trắng trượt mượt xuống-phải mở lộ 2 cục xúc xắc đỏ (chuẩn giây 00:11–00:12) */
 @keyframes porcelain-bowl-slide-open {
   0% {
     transform: translate(var(--bowl-x, 0px), var(--bowl-y, 0px)) scale(1);
@@ -133,7 +199,6 @@ body {
   }
 }
 
-/* Hào quang vàng bừng sáng quanh đĩa đen khi mở bát thành công (giây 00:12) */
 @keyframes dish-golden-burst {
   0% {
     transform: scale(0.92);
@@ -142,6 +207,32 @@ body {
   100% {
     transform: scale(1.38);
     opacity: 0;
+  }
+}
+
+/* Hiệu ứng Lãnh Địa Không Gian Tử Chiến ISO (Valorant Kill Contract style) */
+@keyframes iso-grid-pulse {
+  0%,
+  100% {
+    opacity: 0.32;
+    transform: perspective(600px) rotateX(58deg) translateY(0px);
+  }
+  50% {
+    opacity: 0.62;
+    transform: perspective(600px) rotateX(58deg) translateY(14px);
+  }
+}
+
+@keyframes iso-portal-enter {
+  0% {
+    opacity: 0;
+    transform: scale(0.88);
+    filter: brightness(1.8);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+    filter: brightness(1);
   }
 }
 
@@ -191,6 +282,14 @@ body {
 
 .animate-dish-golden-burst {
   animation: dish-golden-burst 0.85s ease-out forwards;
+}
+
+.animate-iso-grid {
+  animation: iso-grid-pulse 3.4s ease-in-out infinite;
+}
+
+.animate-iso-enter {
+  animation: iso-portal-enter 0.38s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-token-hop {

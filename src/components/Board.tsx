@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { GameMap, GameState, LogEntry, Tile } from "@/types/game";
+import { GameMap, GameState, LogEntry, TaiXiuChoice, Tile } from "@/types/game";
 import { LobbyPlayer } from "@/types/room";
 import { formatVNDFull, formatVNDShort } from "@/lib/format";
 import { sound } from "@/lib/sound";
@@ -15,7 +15,8 @@ import {
   ownsFullGroup,
 } from "@/engine/gameEngine";
 import PlayerAvatar from "./PlayerAvatar";
-import DicePair3D, { BowlStage, DiceBowlArena } from "./Dice3D";
+import DicePair3D, { BowlStage, DiceBowlArena, DiceSkin } from "./Dice3D";
+import TaiXiuDuelArena from "./TaiXiuDuelArena";
 import {
   Check,
   ChevronsRight,
@@ -55,6 +56,9 @@ interface BoardProps {
   myId?: string;
   isHost?: boolean;
   expanded?: boolean;
+  boardScale?: number;
+  boardOffsetY?: number;
+  diceSkin?: DiceSkin;
   hoveredPlayerId?: string | null;
   onHoverPlayer?: (playerId: string | null) => void;
   onToggleExpand?: () => void;
@@ -74,6 +78,9 @@ interface BoardProps {
   onCloseCard?: () => void;
   onBid?: (increment: number) => void;
   onPassAuction?: () => void;
+  onSelectDuelTarget?: (targetId: string) => void;
+  onSubmitDuelChoice?: (choice: TaiXiuChoice) => void;
+  onCloseDuel?: () => void;
   onBuildHouse?: (tileId: number) => void;
   onSellHouse?: (tileId: number) => void;
   onToggleMortgage?: (tileId: number) => void;
@@ -274,6 +281,9 @@ export default function Board({
   myId = "",
   isHost = false,
   expanded = false,
+  boardScale = 1,
+  boardOffsetY = 0,
+  diceSkin = "ivory",
   hoveredPlayerId = null,
   onHoverPlayer,
   onToggleExpand,
@@ -292,6 +302,9 @@ export default function Board({
   onCloseCard,
   onBid,
   onPassAuction,
+  onSelectDuelTarget,
+  onSubmitDuelChoice,
+  onCloseDuel,
   onBuildHouse,
   onSellHouse,
   onToggleMortgage,
@@ -324,15 +337,6 @@ export default function Board({
   const perSide = Math.max(2, Math.round(totalTiles / 4));
   const gridDim = perSide + 1;
   const middleCount = perSide - 1;
-  const isLargeMap = totalTiles > 40;
-
-  // PHÓNG TO KÍCH THƯỚC KHUNG BÀN CỜ TỶ LỆ THUẬN THEO SỐ LƯỢNG Ô ĐẤT (44 → 60 Ô) KHỎI BỊ HẸP!
-  const extraSides = Math.max(0, perSide - 10); // 0..5
-  const dynamicMinHeightPx = isLargeMap ? 880 + extraSides * 118 : 680;
-  const dynamicMaxWidthPx = expanded
-    ? 1620 + extraSides * 130
-    : 1380 + extraSides * 120;
-  const dynamicVh = 98 + extraSides * 12; // 40->98vh, 44->110vh, 48->122vh, 52->134vh, 56->146vh, 60->158vh
 
   // Khôi phục cài đặt Tự mở bát / Mở bát thủ công từ localStorage
   useEffect(() => {
@@ -664,7 +668,9 @@ export default function Board({
   const totalUtilitiesOnMap = map.tiles.filter(
     (t) => t.type === "utility"
   ).length;
-  const cornerRatio = totalTiles >= 52 ? "1.7fr" : "1.76fr";
+  // TỰ CÂN BẰNG VỪA KHÍT MÀN HÌNH MÁY TÍNH MẶC ĐỊNH + CHO PHÉP NGƯỜI CHƠI TỰ THU PHÓNG & KÉO LÊN XUỐNG!
+  const cornerRatio = totalTiles >= 52 ? "1.68fr" : "1.75fr";
+  const maxBoardWidthPx = expanded ? 1680 : 1420;
 
   return (
     <div
@@ -672,18 +678,20 @@ export default function Board({
         display: "grid",
         gridTemplateColumns: `${cornerRatio} repeat(${middleCount}, minmax(0, 1fr)) ${cornerRatio}`,
         gridTemplateRows: `${cornerRatio} repeat(${middleCount}, minmax(0, 1fr)) ${cornerRatio}`,
-        gap: "3px",
-        minHeight: `${dynamicMinHeightPx}px`,
-        maxWidth: `${dynamicMaxWidthPx}px`,
-        ...(isLargeMap ? { height: `${dynamicVh}vh` } : {}),
+        gap: totalTiles >= 52 ? "2.5px" : "3px",
+        maxWidth: `${maxBoardWidthPx}px`,
+        backgroundColor: "var(--board-bg)",
+        transform:
+          boardScale !== 1 || boardOffsetY !== 0
+            ? `translateY(${boardOffsetY}px) scale(${boardScale})`
+            : undefined,
+        transformOrigin: "center center",
       }}
       className={`relative w-full ${
-        !isLargeMap
-          ? expanded
-            ? "h-[calc(100vh-6px)]"
-            : "aspect-square lg:aspect-auto lg:h-[calc(100vh-10px)]"
-          : "aspect-square lg:aspect-auto"
-      } rounded-2xl border border-white/12 bg-[#151024] p-1.5 shadow-[0_0_65px_rgba(0,0,0,0.85)] transition-all duration-300`}
+        expanded
+          ? "aspect-square lg:aspect-auto lg:h-[calc(100vh-8px)]"
+          : "aspect-square lg:aspect-auto lg:h-[calc(100vh-14px)]"
+      } min-h-[600px] rounded-2xl border border-white/12 p-1.5 shadow-[0_0_65px_rgba(0,0,0,0.65)] transition-transform duration-150`}
     >
       {/* Nút Phóng to / Thu nhỏ bàn cờ */}
       {onToggleExpand && (
@@ -1148,8 +1156,9 @@ export default function Board({
         style={{
           gridRow: `2 / ${gridDim}`,
           gridColumn: `2 / ${gridDim}`,
+          backgroundColor: "var(--center-bg)",
         }}
-        className="relative flex flex-col items-center justify-center overflow-hidden rounded-xl bg-[#130e22] px-3 py-2.5 text-center"
+        className="theme-panel relative flex flex-col items-center justify-center overflow-hidden rounded-xl px-3 py-2.5 text-center"
       >
         {/* 1. Phiên ĐẤU GIÁ */}
         {gameState?.turnPhase === "auction" &&
@@ -1564,6 +1573,18 @@ export default function Board({
                 </div>
               )}
 
+              {selectedTile.type === "go_to_prison" && (
+                <div className="rounded-xl border border-rose-400/35 bg-rose-950/40 p-3 text-xs text-rose-100 space-y-1.5 text-center">
+                  <p className="text-sm font-black italic text-amber-300">
+                    &ldquo;Bạn đã chạy quá nhanh nhưng phải chịu thôi...!&rdquo;
+                  </p>
+                  <p className="text-[11px] text-gray-300">
+                    Đạp trúng ô này sẽ bị áp giải ngay lập tức vào khu giam giữ{" "}
+                    <b>NHÀ TÙ</b> (không được nhận tiền qua ô Bắt Đầu).
+                  </p>
+                </div>
+              )}
+
               {selectedTile.type === "vacation" && (
                 <div className="rounded-xl bg-white/5 p-2.5 text-[11px] text-gray-300 space-y-1 text-left">
                   <p>
@@ -1698,6 +1719,7 @@ export default function Board({
               isDouble={isDoubleNow}
               justRevealed={justRevealed}
               autoOpenBowl={autoOpenBowl}
+              diceSkin={diceSkin}
               onToggleAutoOpen={handleToggleAutoOpen}
               onRollClick={
                 canControl &&
@@ -1924,7 +1946,7 @@ export default function Board({
         ) : (
           /* 6. MÀN HÌNH CHỜ LOBBY GIỮA BÀN CỜ */
           <div className="relative z-20 flex flex-col items-center space-y-4 select-text">
-            <DicePair3D dice={[1, 1]} spinCount={0} sizePx={86} />
+            <DicePair3D dice={[1, 1]} spinCount={0} sizePx={86} skin={diceSkin} />
 
             <div className="inline-flex items-center gap-1.5 rounded-full border border-purple-400/30 bg-purple-950/35 px-3.5 py-1 text-xs font-bold text-purple-200">
               <span>
@@ -1973,6 +1995,18 @@ export default function Board({
           </div>
         )}
       </div>
+
+      {/* LÃNH ĐỊA TỬ CHIẾN TÀI XỈU 1V1 (KIỂU ULTI ISO VALORANT) */}
+      {gameState?.turnPhase === "duel" && gameState.taiXiuDuel && (
+        <TaiXiuDuelArena
+          gameState={gameState}
+          myId={myId}
+          diceSkin={diceSkin}
+          onSelectTarget={(tid) => onSelectDuelTarget?.(tid)}
+          onSubmitChoice={(ch) => onSubmitDuelChoice?.(ch)}
+          onCloseDuel={() => onCloseDuel?.()}
+        />
+      )}
 
       {/* LỚP PHỦ CHỌN NHÂN VẬT TRƯỚC KHI VÀO BÀN */}
       {preGameOverlay && (

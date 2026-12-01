@@ -7,6 +7,7 @@ import {
   limitToLast,
   query,
   ref,
+  remove,
   set,
 } from "firebase/database";
 import { db } from "@/lib/firebase";
@@ -26,12 +27,17 @@ import {
   KeyRound,
   LogIn,
   Plane,
+  RefreshCw,
   Sparkles,
+  Trash2,
   Users,
   Volume2,
   VolumeX,
   X,
 } from "lucide-react";
+
+const PRESENCE_STALE_MS = 40_000;
+const NEW_ROOM_GRACE_MS = 35_000;
 
 function getOrCreatePlayerId(): string {
   let id = localStorage.getItem("ctp_player_id");
@@ -51,18 +57,59 @@ function generateRoomCode(): string {
   return code;
 }
 
-// Khối xúc xắc Đỏ bóng pha lê 3D nổi bật trên trang chủ
+// Đếm số người thật ĐANG ONLINE trong phòng (dựa trên nhịp tim presence) để loại bỏ phòng ma / người thoát bị dính!
+function getActiveOnlinePlayerCount(
+  room: RoomData,
+  now: number
+): { onlineHumans: number; activeTotal: number; isGhostRoom: boolean } {
+  const lobbyEntries = Object.values(room.lobbyPlayers || {});
+  const presence = room.presence || {};
+  const isVeryNew = now - (room.createdAt || 0) < NEW_ROOM_GRACE_MS;
+
+  let onlineHumans = 0;
+  let bots = 0;
+  for (const p of lobbyEntries) {
+    if (p.isBot) {
+      bots++;
+    } else {
+      const lastSeen = presence[p.id] || 0;
+      if (lastSeen > 0 && now - lastSeen < PRESENCE_STALE_MS) {
+        onlineHumans++;
+      }
+    }
+  }
+
+  // Cũng tính cả trường hợp người vừa tạo phòng đang chọn ngoại hình (chưa ghi vào lobbyPlayers nhưng đã có presence)
+  for (const [pid, ts] of Object.entries(presence)) {
+    if (
+      now - ts < PRESENCE_STALE_MS &&
+      !room.lobbyPlayers?.[pid]
+    ) {
+      onlineHumans++;
+    }
+  }
+
+  const isGhostRoom = !isVeryNew && onlineHumans === 0;
+  return {
+    onlineHumans,
+    activeTotal: onlineHumans + (onlineHumans > 0 ? bots : 0),
+    isGhostRoom,
+  };
+}
+
+// Khối xúc xắc Ngà Đúc Nguyên Khối 3D trên trang chủ
 function HeroDice3D() {
   return (
     <div className="animate-float-dice relative mx-auto flex h-32 w-32 items-center justify-center select-none">
-      <div className="pointer-events-none absolute inset-2 rounded-full bg-red-600/30 blur-2xl" />
-      <SingleDie3D value={6} spinCount={0} variant="left" sizePx={86} />
+      <div className="pointer-events-none absolute inset-3 rounded-full bg-purple-500/25 blur-2xl" />
+      <SingleDie3D value={1} spinCount={0} variant="left" sizePx={82} skin="ivory" />
     </div>
   );
 }
 
 export default function HomePage() {
   const router = useRouter();
+  const [myId, setMyId] = useState("");
   const [playerName, setPlayerName] = useState("td");
   const [avatarColor, setAvatarColor] = useState(PLAYER_COLORS[3]);
   const [roomCode, setRoomCode] = useState("");
@@ -71,14 +118,19 @@ export default function HomePage() {
   const [muted, setMuted] = useState(false);
 
   const [showRoomsModal, setShowRoomsModal] = useState(false);
-  const [publicRooms, setPublicRooms] = useState<RoomData[]>([]);
+  const [publicRooms, setPublicRooms] = useState<
+    { room: RoomData; activeCount: number }[]
+  >([]);
   const [loadingRooms, setLoadingRooms] = useState(false);
 
   useEffect(() => {
+    setMyId(getOrCreatePlayerId());
     const saved = localStorage.getItem("ctp_player_name");
     if (saved) setPlayerName(saved);
     const savedColor = localStorage.getItem("ctp_player_color");
     if (savedColor) setAvatarColor(savedColor);
+    const savedTheme = localStorage.getItem("ctp_ui_theme") || "purple";
+    document.documentElement.setAttribute("data-theme", savedTheme);
   }, []);
 
   const toggleMute = () => {
@@ -96,7 +148,7 @@ export default function HomePage() {
       localStorage.setItem("ctp_player_color", avatarColor);
 
       const code = generateRoomCode();
-      // Để lobbyPlayers rỗng lúc mới tạo để người chơi vào phòng được chọn ngoại hình phát sáng trên nền bàn cờ mờ
+      const now = Date.now();
       const newRoom: RoomData = {
         id: code,
         hostId: playerId,
@@ -114,8 +166,9 @@ export default function HomePage() {
           randomizeOrder: true,
         },
         lobbyPlayers: {},
+        presence: { [playerId]: now },
         gameState: null,
-        createdAt: Date.now(),
+        createdAt: now,
       };
 
       await set(ref(db, `rooms/${code}`), newRoom);
@@ -127,7 +180,40 @@ export default function HomePage() {
     }
   };
 
-  // Nút » Play: Tự tìm phòng công khai đang chờ còn chỗ, nếu chưa có thì tạo phòng công khai mới
+  // Tự động quét & xóa sạch mọi phòng ma (người chơi đã thoát hết) trên Firebase!
+  const fetchAndCleanPublicRooms = async (): Promise<
+    { room: RoomData; activeCount: number }[]
+  > => {
+    const snap = await get(query(ref(db, "rooms"), limitToLast(35)));
+    if (!snap.exists()) return [];
+
+    const now = Date.now();
+    const roomsObj = snap.val() as Record<string, RoomData>;
+    const validRooms: { room: RoomData; activeCount: number }[] = [];
+    const cleanupPromises: Promise<void>[] = [];
+
+    for (const r of Object.values(roomsObj)) {
+      if (!r || !r.id) continue;
+      const { activeTotal, isGhostRoom } = getActiveOnlinePlayerCount(r, now);
+      if (isGhostRoom) {
+        // Phòng không còn người thật nào đang online -> tự động xóa khỏi Firebase để không bị treo rác!
+        cleanupPromises.push(remove(ref(db, `rooms/${r.id}`)).catch(() => {}));
+        continue;
+      }
+      if (!r.isPrivate && !r.gameState) {
+        validRooms.push({ room: r, activeCount: activeTotal });
+      }
+    }
+
+    if (cleanupPromises.length > 0) {
+      await Promise.all(cleanupPromises);
+    }
+
+    return validRooms.sort(
+      (a, b) => (b.room.createdAt || 0) - (a.room.createdAt || 0)
+    );
+  };
+
   const handleQuickPlay = async () => {
     const name = playerName.trim() || "td";
     setLoading(true);
@@ -137,26 +223,14 @@ export default function HomePage() {
       localStorage.setItem("ctp_player_name", name);
       localStorage.setItem("ctp_player_color", avatarColor);
 
-      const snap = await get(query(ref(db, "rooms"), limitToLast(20)));
-      if (snap.exists()) {
-        const roomsObj = snap.val() as Record<string, RoomData>;
-        const openRoom = Object.values(roomsObj)
-          .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
-          .find((r) => {
-            const count = Object.keys(r.lobbyPlayers || {}).length;
-            const recent = Date.now() - (r.createdAt || 0) < 3 * 60 * 60 * 1000;
-            return (
-              recent &&
-              !r.isPrivate &&
-              !r.gameState &&
-              count < (r.rules?.maxPlayers || 4)
-            );
-          });
+      const cleanList = await fetchAndCleanPublicRooms();
+      const openItem = cleanList.find(
+        (item) => item.activeCount < (item.room.rules?.maxPlayers || 4)
+      );
 
-        if (openRoom) {
-          router.push(`/room/${openRoom.id}`);
-          return;
-        }
+      if (openItem) {
+        router.push(`/room/${openItem.room.id}`);
+        return;
       }
       await createNewRoom(false);
     } catch {
@@ -168,21 +242,18 @@ export default function HomePage() {
     setShowRoomsModal(true);
     setLoadingRooms(true);
     try {
-      const snap = await get(query(ref(db, "rooms"), limitToLast(25)));
-      if (snap.exists()) {
-        const roomsObj = snap.val() as Record<string, RoomData>;
-        const list = Object.values(roomsObj)
-          .filter((r) => !r.isPrivate && !r.gameState)
-          .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-        setPublicRooms(list);
-      } else {
-        setPublicRooms([]);
-      }
+      const list = await fetchAndCleanPublicRooms();
+      setPublicRooms(list);
     } catch {
       setPublicRooms([]);
     } finally {
       setLoadingRooms(false);
     }
+  };
+
+  const handleDeleteRoomFromList = async (id: string) => {
+    await remove(ref(db, `rooms/${id}`)).catch(() => {});
+    setPublicRooms((prev) => prev.filter((x) => x.room.id !== id));
   };
 
   const handleJoinByCode = async (e: React.FormEvent) => {
@@ -195,10 +266,21 @@ export default function HomePage() {
     try {
       const snap = await get(ref(db, `rooms/${code}`));
       if (!snap.exists()) {
-        setError(`Không tìm thấy phòng "${code}". Phòng đã đóng hoặc không tồn tại.`);
+        setError(
+          `Không tìm thấy phòng "${code}". Phòng đã đóng hoặc không tồn tại.`
+        );
         setLoading(false);
         return;
       }
+      const val = snap.val() as RoomData;
+      const { isGhostRoom } = getActiveOnlinePlayerCount(val, Date.now());
+      if (isGhostRoom) {
+        await remove(ref(db, `rooms/${code}`)).catch(() => {});
+        setError(`Phòng "${code}" đã giải tán do mọi người đã rời đi.`);
+        setLoading(false);
+        return;
+      }
+
       const name = playerName.trim() || "td";
       getOrCreatePlayerId();
       localStorage.setItem("ctp_player_name", name);
@@ -214,8 +296,7 @@ export default function HomePage() {
   }
 
   return (
-    <main className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-[#120d1d] px-4 text-white select-none">
-      {/* Thanh trên cùng tối giản */}
+    <main className="theme-shell relative flex min-h-screen flex-col items-center justify-center overflow-hidden px-4 text-white select-none">
       <header className="fixed top-0 left-0 right-0 z-20 flex items-center justify-between px-6 py-5">
         <button
           onClick={toggleMute}
@@ -229,13 +310,12 @@ export default function HomePage() {
           )}
         </button>
 
-        <div className="flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-3.5 py-1.5 text-xs text-gray-300">
+        <div className="flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3.5 py-1.5 text-xs text-gray-300">
           <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
           <span>Online Server VN</span>
         </div>
       </header>
 
-      {/* Hoạ tiết icon chìm dưới đáy mang phong cách tối giản */}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-center gap-10 pb-8 opacity-[0.07]">
         <Home className="h-12 w-12 -rotate-12" />
         <Coins className="h-16 w-16 rotate-12" />
@@ -245,7 +325,6 @@ export default function HomePage() {
         <Sparkles className="h-12 w-12 rotate-12" />
       </div>
 
-      {/* Cụm trung tâm P35 by td */}
       <div className="relative z-10 flex w-full max-w-md flex-col items-center text-center space-y-7">
         <div className="space-y-2">
           <HeroDice3D />
@@ -261,8 +340,7 @@ export default function HomePage() {
           </p>
         </div>
 
-        {/* Khung Playing as ... */}
-        <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-[#1a132b]/90 px-4 py-2.5 shadow-lg">
+        <div className="theme-panel flex items-center gap-3 rounded-2xl border border-white/10 bg-[#1a132b]/90 px-4 py-2.5 shadow-lg">
           <button
             type="button"
             title="Đổi màu đại diện"
@@ -288,7 +366,6 @@ export default function HomePage() {
           </div>
         </div>
 
-        {/* Nút » Play chính + 2 nút phụ All rooms / Create a private game */}
         <div className="w-full max-w-xs space-y-3.5">
           <button
             onClick={handleQuickPlay}
@@ -308,11 +385,11 @@ export default function HomePage() {
               onClick={() => createNewRoom(true)}
               className="flex items-center gap-2 rounded-xl border border-purple-400/20 bg-[#241a3d] px-4 py-2.5 text-xs font-bold text-purple-100 hover:bg-[#2f2250] transition"
             >
-              <KeyRound className="h-4 w-4 text-purple-300" /> Create a private game
+              <KeyRound className="h-4 w-4 text-purple-300" /> Create a private
+              game
             </button>
           </div>
 
-          {/* Nhập mã phòng nhanh */}
           <form
             onSubmit={handleJoinByCode}
             className="flex items-center gap-2 pt-2"
@@ -334,7 +411,6 @@ export default function HomePage() {
         </div>
       </div>
 
-      {/* Toast thông báo lỗi giống mẫu dưới đáy màn hình */}
       {error && (
         <div className="fixed bottom-6 z-30 flex items-center gap-4 rounded-2xl border border-purple-400/25 bg-[#221938]/95 px-5 py-3.5 text-left shadow-2xl backdrop-blur-md">
           <div>
@@ -352,7 +428,7 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* Modal Danh sách phòng công khai (All rooms) */}
+      {/* Modal Danh sách phòng công khai (tự động lọc sạch phòng ma!) */}
       {showRoomsModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-3xl border border-purple-500/30 bg-[#181229] p-5 shadow-2xl space-y-4">
@@ -360,23 +436,34 @@ export default function HomePage() {
               <div className="flex items-center gap-2 text-base font-extrabold text-white">
                 <Users className="h-5 w-5 text-purple-400" /> Phòng đang mở
               </div>
-              <button
-                onClick={() => setShowRoomsModal(false)}
-                className="rounded-lg p-1 text-gray-400 hover:bg-white/10"
-              >
-                <X className="h-5 w-5" />
-              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={handleOpenAllRooms}
+                  title="Làm mới & dọn phòng trống"
+                  className="rounded-lg p-1.5 text-gray-400 hover:bg-white/10 hover:text-white transition"
+                >
+                  <RefreshCw
+                    className={`h-4 w-4 ${loadingRooms ? "animate-spin" : ""}`}
+                  />
+                </button>
+                <button
+                  onClick={() => setShowRoomsModal(false)}
+                  className="rounded-lg p-1 text-gray-400 hover:bg-white/10"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
             </div>
 
             <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
               {loadingRooms ? (
                 <p className="py-8 text-center text-xs text-gray-400">
-                  Đang tìm phòng...
+                  Đang quét & dọn dẹp phòng trống...
                 </p>
               ) : publicRooms.length === 0 ? (
                 <div className="py-8 text-center space-y-3">
                   <p className="text-xs text-gray-400">
-                    Hiện chưa có phòng công khai nào đang chờ.
+                    Hiện chưa có phòng công khai nào đang có người chờ.
                   </p>
                   <button
                     onClick={() => {
@@ -389,40 +476,51 @@ export default function HomePage() {
                   </button>
                 </div>
               ) : (
-                publicRooms.map((r) => {
-                  const count = Object.keys(r.lobbyPlayers || {}).length;
+                publicRooms.map(({ room: r, activeCount }) => {
                   const mapObj =
                     MAPS.find((m) => m.id === r.mapId) || MAPS[0];
+                  const isMine = r.hostId === myId;
                   return (
                     <div
                       key={r.id}
                       className="flex items-center justify-between rounded-2xl border border-white/10 bg-[#211938] px-4 py-3"
                     >
-                      <div>
+                      <div className="min-w-0 pr-2">
                         <div className="flex items-center gap-2">
                           <span className="text-sm font-extrabold text-white">
                             Phòng #{r.id}
                           </span>
-                          <span className="rounded-full bg-purple-500/20 px-2 py-0.5 text-[10px] font-semibold text-purple-300">
+                          <span className="truncate rounded-full bg-purple-500/20 px-2 py-0.5 text-[10px] font-semibold text-purple-300">
                             {mapObj.name}
                           </span>
                         </div>
-                        <div className="text-[11px] text-gray-400">
-                          Người chơi: {count}/{r.rules?.maxPlayers || 4}
+                        <div className="text-[11px] text-emerald-300/90">
+                          Đang online: {activeCount}/{r.rules?.maxPlayers || 4}
                         </div>
                       </div>
-                      <button
-                        onClick={() => {
-                          localStorage.setItem(
-                            "ctp_player_name",
-                            playerName.trim() || "td"
-                          );
-                          router.push(`/room/${r.id}`);
-                        }}
-                        className="rounded-xl bg-[#7c4dff] px-4 py-2 text-xs font-bold text-white hover:bg-[#8d62ff]"
-                      >
-                        Vào ngay
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {isMine && (
+                          <button
+                            onClick={() => handleDeleteRoomFromList(r.id)}
+                            title="Xóa phòng này"
+                            className="rounded-xl bg-rose-500/15 p-2 text-rose-300 hover:bg-rose-500/30 transition"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                        <button
+                          onClick={() => {
+                            localStorage.setItem(
+                              "ctp_player_name",
+                              playerName.trim() || "td"
+                            );
+                            router.push(`/room/${r.id}`);
+                          }}
+                          className="rounded-xl bg-[#7c4dff] px-4 py-2 text-xs font-bold text-white hover:bg-[#8d62ff]"
+                        >
+                          Vào ngay
+                        </button>
+                      </div>
                     </div>
                   );
                 })

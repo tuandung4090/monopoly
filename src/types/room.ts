@@ -23,6 +23,7 @@ export interface RoomData {
   isPrivate?: boolean;
   rules: GameRules;
   lobbyPlayers?: Record<string, LobbyPlayer>;
+  presence?: Record<string, number>;
   gameState?: GameState | null;
   chat?: Record<string, ChatMessage>;
   createdAt: number;
