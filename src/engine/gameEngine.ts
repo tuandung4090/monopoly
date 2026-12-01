@@ -14,8 +14,7 @@ import {
 } from "@/types/game";
 
 const START_BONUS = 20_000_000;
-const JAIL_FINE = 5_000_000;
-const PRISON_TILE = 10;
+export const JAIL_FINE = 5_000_000;
 
 export const TURN_LIMIT_MS = 3 * 60 * 1000;
 
@@ -36,6 +35,11 @@ export const PLAYER_COLORS = [
 
 function getMap(mapId: string): GameMap {
   return MAPS.find((m) => m.id === mapId) || MAPS[0];
+}
+
+function getPrisonTileId(map: GameMap): number {
+  const found = map.tiles.find((t) => t.type === "prison");
+  return found ? found.id : Math.floor(map.tiles.length / 4);
 }
 
 function addLog(
@@ -63,7 +67,7 @@ function addLog(
         }
       : {}),
   };
-  return [entry, ...logs].slice(0, 80);
+  return [entry, ...logs].slice(0, 90);
 }
 
 function cloneState(state: GameState): GameState {
@@ -72,6 +76,51 @@ function cloneState(state: GameState): GameState {
 
 function nextDeadline(): number {
   return Date.now() + TURN_LIMIT_MS;
+}
+
+// Chuyển lượt sang người chơi kế tiếp; nếu người đó đang phải nghỉ dưỡng (vacationTurns > 0) thì tự động trừ lượt nghỉ và skip qua người tiếp theo!
+function advanceToNextPlayer(state: GameState): GameState {
+  state.activeCard = null;
+  state.doublesCount = 0;
+  state.rolledDouble = false;
+  state.turnDeadline = nextDeadline();
+
+  const totalPlayers = state.players.length;
+  let idx = state.currentPlayerIndex;
+  let guard = 0;
+
+  while (guard < totalPlayers * 3) {
+    guard++;
+    idx = (idx + 1) % totalPlayers;
+    const candidate = state.players[idx];
+    if (candidate.bankrupt) continue;
+
+    if ((candidate.vacationTurns || 0) > 0) {
+      candidate.vacationTurns = Math.max(0, (candidate.vacationTurns || 0) - 1);
+      state.logs = addLog(
+        state.logs,
+        `🏝️ đang nghỉ dưỡng nên mất 1 lượt — tự động nhường lượt sang người kế tiếp!`,
+        "info",
+        candidate
+      );
+      continue;
+    }
+
+    state.currentPlayerIndex = idx;
+    state.turnPhase = "roll";
+    return state;
+  }
+
+  // Phòng trường hợp tất cả đều đã trừ hết lượt nghỉ
+  for (let i = 0; i < totalPlayers; i++) {
+    idx = (idx + 1) % totalPlayers;
+    if (!state.players[idx].bankrupt) {
+      state.currentPlayerIndex = idx;
+      break;
+    }
+  }
+  state.turnPhase = "roll";
+  return state;
 }
 
 export function createInitialGameState(
@@ -87,6 +136,8 @@ export function createInitialGameState(
     position: 0,
     inPrison: false,
     prisonTurns: 0,
+    jailFreeCards: 0,
+    vacationTurns: 0,
     bankrupt: false,
     isBot: Boolean(cfg.isBot),
   }));
@@ -113,7 +164,7 @@ export function createInitialGameState(
     trades: [],
     logs: addLog(
       [],
-      `Ván đấu bắt đầu với thứ tự ngẫu nhiên. Chúc may mắn!`,
+      `Ván đấu bắt đầu! Chúc các tỷ phú may mắn!`,
       "special",
       players[0]
     ),
@@ -191,8 +242,16 @@ function calculateRent(
         state.properties[t.id]?.ownerId === ownerId &&
         !state.properties[t.id]?.mortgaged
     ).length;
-    const table = [0, 2_500_000, 5_000_000, 10_000_000, 20_000_000];
-    return table[Math.min(ownedAirports, 4)];
+    const table = [
+      0,
+      2_500_000,
+      5_000_000,
+      10_000_000,
+      20_000_000,
+      30_000_000,
+      40_000_000,
+    ];
+    return table[Math.min(ownedAirports, 6)];
   }
 
   if (tile.type === "utility") {
@@ -202,7 +261,8 @@ function calculateRent(
         state.properties[t.id]?.ownerId === ownerId &&
         !state.properties[t.id]?.mortgaged
     ).length;
-    return ownedUtilities >= 2 ? diceSum * 1_000_000 : diceSum * 400_000;
+    const multipliers = [0, 400_000, 1_000_000, 1_800_000, 2_800_000];
+    return diceSum * multipliers[Math.min(ownedUtilities, 4)];
   }
 
   if (tile.type === "property" && tile.rent) {
@@ -222,6 +282,7 @@ function calculateRent(
 
 function resolveLanding(state: GameState, diceSum: number): GameState {
   const map = getMap(state.mapId);
+  const prisonTileId = getPrisonTileId(map);
   const player = state.players[state.currentPlayerIndex];
   const tile = map.tiles[player.position];
   state.turnDeadline = nextDeadline();
@@ -232,7 +293,7 @@ function resolveLanding(state: GameState, diceSum: number): GameState {
   }
 
   if (tile.type === "go_to_prison") {
-    player.position = PRISON_TILE;
+    player.position = prisonTileId;
     player.inPrison = true;
     player.prisonTurns = 0;
     state.rolledDouble = false;
@@ -241,44 +302,49 @@ function resolveLanding(state: GameState, diceSum: number): GameState {
     state.lastEvent = "jail";
     state.logs = addLog(
       state.logs,
-      `bị bắt vào NHÀ TÙ!`,
+      `bị cảnh sát bắt vào khu GIAM GIỮ NHÀ TÙ!`,
       "bad",
       player
     );
     return state;
   }
 
+  // TRẠM NGHỈ DƯỠNG: Nhận toàn bộ hũ tiền + hủy mọi hành động (cấm xây nhà, mất thêm 1 lượt kế) + TỰ ĐỘNG SKIP SANG NGƯỜI KẾ TIẾP!
   if (tile.type === "vacation") {
-    if (state.rules.vacationCash && state.vacationPot > 0) {
-      player.money += state.vacationPot;
+    if (state.vacationPot > 0) {
+      const pot = state.vacationPot;
+      player.money += pot;
+      state.vacationPot = 0;
       state.lastEvent = "coin";
       state.logs = addLog(
         state.logs,
-        `trúng quỹ Nghỉ dưỡng +${formatVNDFull(state.vacationPot)}!`,
+        `🏝️ vào Trạm Nghỉ Dưỡng hốt trọn hũ thưởng +${formatVNDFull(pot)}! (Hủy hành động, nghỉ 1 lượt & tự chuyển lượt)`,
         "good",
         player
       );
-      state.vacationPot = 0;
     } else {
+      state.lastEvent = "turn";
       state.logs = addLog(
         state.logs,
-        `nghỉ ngơi tại ô Nghỉ dưỡng.`,
+        `🏝️ vào Trạm Nghỉ Dưỡng! (Tự hủy hành động, nghỉ 1 lượt & chuyển sang người kế tiếp)`,
         "info",
         player
       );
     }
-    state.turnPhase = "end";
-    return state;
+    player.vacationTurns = 1;
+    state.rolledDouble = false;
+    state.doublesCount = 0;
+    return advanceToNextPlayer(state);
   }
 
   if (tile.type === "tax") {
     const fee = tile.taxAmount || 10_000_000;
     player.money -= fee;
-    if (state.rules.vacationCash) state.vacationPot += fee;
+    state.vacationPot += fee;
     state.lastEvent = "rent";
     state.logs = addLog(
       state.logs,
-      `nộp ${tile.name} -${formatVNDFull(fee)}`,
+      `nộp ${tile.name} -${formatVNDFull(fee)} (góp vào Hũ Nghỉ dưỡng)`,
       "bad",
       player
     );
@@ -294,7 +360,7 @@ function resolveLanding(state: GameState, diceSum: number): GameState {
     state.activeCard = card;
     state.logs = addLog(
       state.logs,
-      `rút thẻ "${card.title}" — ${card.description}`,
+      `mở ${tile.type === "treasure" ? "Rương Khí Vận" : "Thẻ Cơ Hội"} "${card.title}" — ${card.description}`,
       "special",
       player
     );
@@ -358,13 +424,23 @@ function applyCardEffect(
   card: Card,
   diceSum: number
 ): GameState {
+  const map = getMap(state.mapId);
+  const totalTiles = map.tiles.length;
+  const prisonTileId = getPrisonTileId(map);
   const player = state.players[state.currentPlayerIndex];
   const ef = card.effect;
   state.turnDeadline = nextDeadline();
 
+  if (ef.type === "get_out_of_jail_free") {
+    player.jailFreeCards = (player.jailFreeCards || 0) + 1;
+    state.lastEvent = "coin";
+    state.turnPhase = "end";
+    return state;
+  }
+
   if (ef.type === "money") {
     player.money += ef.amount;
-    if (ef.amount < 0 && state.rules.vacationCash) {
+    if (ef.amount < 0) {
       state.vacationPot += Math.abs(ef.amount);
     }
     state.lastEvent = ef.amount >= 0 ? "coin" : "bad";
@@ -373,7 +449,7 @@ function applyCardEffect(
   }
 
   if (ef.type === "go_to_prison") {
-    player.position = PRISON_TILE;
+    player.position = prisonTileId;
     player.inPrison = true;
     player.prisonTurns = 0;
     state.rolledDouble = false;
@@ -407,11 +483,11 @@ function applyCardEffect(
     });
     if (fee > 0) {
       player.money -= fee;
-      if (state.rules.vacationCash) state.vacationPot += fee;
+      state.vacationPot += fee;
       state.lastEvent = "rent";
       state.logs = addLog(
         state.logs,
-        `trả phí bảo trì nhà đất -${formatVNDFull(fee)}`,
+        `trả phí bảo trì nhà đất -${formatVNDFull(fee)} (vào Hũ Nghỉ dưỡng)`,
         "bad",
         player
       );
@@ -421,8 +497,10 @@ function applyCardEffect(
   }
 
   if (ef.type === "move_to") {
+    const targetTileId =
+      ef.tileId < 0 || ef.tileId >= totalTiles ? totalTiles - 1 : ef.tileId;
     const oldPos = player.position;
-    if (ef.passStartBonus && ef.tileId < oldPos) {
+    if (ef.passStartBonus && targetTileId < oldPos) {
       player.money += START_BONUS;
       state.logs = addLog(
         state.logs,
@@ -431,21 +509,21 @@ function applyCardEffect(
         player
       );
     }
-    const steps = (ef.tileId - oldPos + 40) % 40;
-    player.position = ef.tileId;
+    const steps = (targetTileId - oldPos + totalTiles) % totalTiles;
+    player.position = targetTileId;
     state.lastMove = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       playerId: player.id,
       from: oldPos,
-      to: ef.tileId,
-      steps: Math.min(steps, 12),
+      to: targetTileId,
+      steps: Math.min(steps, 14),
     };
     return resolveLanding(state, diceSum);
   }
 
   if (ef.type === "move_relative") {
     const oldPos = player.position;
-    const newPos = (oldPos + ef.steps + 40) % 40;
+    const newPos = (oldPos + ef.steps + totalTiles) % totalTiles;
     player.position = newPos;
     state.lastMove = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -461,15 +539,21 @@ function applyCardEffect(
   return state;
 }
 
-// LUẬT RA TÙ CHUẨN: Khi đóng tiền ra tù -> mở khóa tù và kết thúc lượt luôn (KHÔNG được tung xúc xắc trong lượt này)
+// ==================== LUẬT NHÀ TÙ MỚI (TRẢ 5 TR / BẮT BUỘC TRẢ SAU 3 LƯỢT / VÉ RA TÙ KHÍ VẬN) ====================
+
+// 1. Trả 5 Triệu để ra tù sớm (chuyển sang khu Thăm tù & kết thúc lượt, lượt sau mới đi)
 export function payJailFine(prev: GameState): GameState {
   const state = cloneState(prev);
   const player = state.players[state.currentPlayerIndex];
-  if (!player.inPrison || state.turnPhase !== "roll" || player.money < JAIL_FINE)
+  if (
+    !player.inPrison ||
+    state.turnPhase !== "roll" ||
+    player.money < JAIL_FINE
+  )
     return prev;
 
   player.money -= JAIL_FINE;
-  if (state.rules.vacationCash) state.vacationPot += JAIL_FINE;
+  state.vacationPot += JAIL_FINE;
   player.inPrison = false;
   player.prisonTurns = 0;
   state.rolledDouble = false;
@@ -479,21 +563,93 @@ export function payJailFine(prev: GameState): GameState {
   state.turnDeadline = nextDeadline();
   state.logs = addLog(
     state.logs,
-    `đóng ${formatVNDFull(JAIL_FINE)} để ra tù (chờ lượt sau mới được đi)`,
+    `nộp ${formatVNDFull(JAIL_FINE)} để ra tù (sang khu Thăm tù, lượt sau bắt đầu đi)`,
     "info",
     player
   );
   return state;
 }
 
-export function rollDiceAndMove(prev: GameState): GameState {
-  if (prev.phase !== "playing" || prev.turnPhase !== "roll") return prev;
+// 2. Dùng Vé Ra Tù Miễn Phí nhận từ Khí Vận / Cơ Hội
+export function useJailFreeCard(prev: GameState): GameState {
   const state = cloneState(prev);
-  state.activeCard = null;
-
   const player = state.players[state.currentPlayerIndex];
-  const d1 = Math.floor(Math.random() * 6) + 1;
-  const d2 = Math.floor(Math.random() * 6) + 1;
+  if (
+    !player.inPrison ||
+    state.turnPhase !== "roll" ||
+    (player.jailFreeCards || 0) <= 0
+  ) {
+    return prev;
+  }
+
+  player.jailFreeCards = Math.max(0, (player.jailFreeCards || 0) - 1);
+  player.inPrison = false;
+  player.prisonTurns = 0;
+  state.rolledDouble = false;
+  state.doublesCount = 0;
+  state.turnPhase = "end";
+  state.lastEvent = "coin";
+  state.turnDeadline = nextDeadline();
+  state.logs = addLog(
+    state.logs,
+    `🎫 sử dụng Vé Ra Tù Miễn Phí để mở khóa khỏi Nhà Tù! (Lượt sau bắt đầu đi)`,
+    "good",
+    player
+  );
+  return state;
+}
+
+// 3. Ngồi chờ trong tù (không có đổ đôi miễn phí): đủ 3 lượt thì BẮT BUỘC nộp 5 Triệu để ra tù!
+export function waitInPrison(prev: GameState): GameState {
+  const state = cloneState(prev);
+  const player = state.players[state.currentPlayerIndex];
+  if (!player.inPrison || state.turnPhase !== "roll") return prev;
+
+  state.activeCard = null;
+  state.lastMove = null;
+  state.rolledDouble = false;
+  state.doublesCount = 0;
+  state.turnDeadline = nextDeadline();
+
+  player.prisonTurns += 1;
+  if (player.prisonTurns >= 3) {
+    player.inPrison = false;
+    player.prisonTurns = 0;
+    player.money -= JAIL_FINE;
+    state.vacationPot += JAIL_FINE;
+    state.turnPhase = "end";
+    state.lastEvent = "rent";
+    state.logs = addLog(
+      state.logs,
+      `đã hết 3 lượt tù — bắt buộc nộp phạt ${formatVNDFull(JAIL_FINE)} để ra tù! (Lượt sau bắt đầu đi)`,
+      "bad",
+      player
+    );
+    return state;
+  }
+
+  state.turnPhase = "end";
+  state.lastEvent = "jail";
+  state.logs = addLog(
+    state.logs,
+    `ngồi trong tù lượt ${player.prisonTurns}/3 (sau 3 lượt bắt buộc trả ${formatVNDFull(JAIL_FINE)})`,
+    "info",
+    player
+  );
+  return state;
+}
+
+// ==================== XÚC XẮC & CHẾ ĐỘ NẶN BÁT ("XIN MỜI NẶN") ====================
+
+function executeMoveWithDice(
+  state: GameState,
+  d1: number,
+  d2: number
+): GameState {
+  const map = getMap(state.mapId);
+  const totalTiles = map.tiles.length;
+  const prisonTileId = getPrisonTileId(map);
+  const player = state.players[state.currentPlayerIndex];
   const sum = d1 + d2;
   const isDouble = d1 === d2;
 
@@ -501,57 +657,10 @@ export function rollDiceAndMove(prev: GameState): GameState {
   state.lastEvent = isDouble ? "double" : "dice";
   state.turnDeadline = nextDeadline();
 
-  // ĐANG Ở TÙ: Ra tù (bằng đổ đôi hoặc hết 3 lượt) chỉ mở khóa đứng tại ô Tù và KẾT THÚC LƯỢT luôn, KHÔNG di chuyển / KHÔNG tung tiếp
-  if (player.inPrison) {
-    state.lastMove = null;
-    if (isDouble) {
-      player.inPrison = false;
-      player.prisonTurns = 0;
-      state.rolledDouble = false;
-      state.doublesCount = 0;
-      state.turnPhase = "end";
-      state.logs = addLog(
-        state.logs,
-        `đổ đôi [${d1}-${d2}] và được ra tù! (Lượt sau bắt đầu đi)`,
-        "good",
-        player
-      );
-      return state;
-    } else {
-      player.prisonTurns += 1;
-      if (player.prisonTurns >= 3) {
-        player.inPrison = false;
-        player.prisonTurns = 0;
-        player.money -= JAIL_FINE;
-        if (state.rules.vacationCash) state.vacationPot += JAIL_FINE;
-        state.rolledDouble = false;
-        state.doublesCount = 0;
-        state.turnPhase = "end";
-        state.lastEvent = "rent";
-        state.logs = addLog(
-          state.logs,
-          `hết 3 lượt tù, đóng ${formatVNDFull(JAIL_FINE)} để ra tù (Lượt sau bắt đầu đi)`,
-          "bad",
-          player
-        );
-        return state;
-      } else {
-        state.logs = addLog(
-          state.logs,
-          `đổ [${d1}-${d2}] không đôi, ở lại trong tù (${player.prisonTurns}/3)`,
-          "info",
-          player
-        );
-        state.turnPhase = "end";
-        return state;
-      }
-    }
-  }
-
   if (isDouble) {
     state.doublesCount += 1;
     if (state.doublesCount >= 3) {
-      player.position = PRISON_TILE;
+      player.position = prisonTileId;
       player.inPrison = true;
       player.prisonTurns = 0;
       state.doublesCount = 0;
@@ -561,7 +670,7 @@ export function rollDiceAndMove(prev: GameState): GameState {
       state.lastMove = null;
       state.logs = addLog(
         state.logs,
-        `đổ đôi 3 lần liên tiếp → bị bắt VÀO TÙ!`,
+        `đổ đôi 3 lần liên tiếp [${d1}-${d2}] → bị bắt VÀO TÙ!`,
         "bad",
         player
       );
@@ -573,8 +682,8 @@ export function rollDiceAndMove(prev: GameState): GameState {
   }
 
   const oldPos = player.position;
-  const newPos = (oldPos + sum) % 40;
-  if (oldPos + sum >= 40) {
+  const newPos = (oldPos + sum) % totalTiles;
+  if (oldPos + sum >= totalTiles) {
     player.money += START_BONUS;
     state.logs = addLog(
       state.logs,
@@ -592,7 +701,6 @@ export function rollDiceAndMove(prev: GameState): GameState {
     steps: sum,
   };
 
-  const map = getMap(state.mapId);
   state.logs = addLog(
     state.logs,
     `đổ ${d1} + ${d2} = ${sum}${isDouble ? " (ĐÔI!)" : ""} → đến ${map.tiles[newPos].name}`,
@@ -602,11 +710,61 @@ export function rollDiceAndMove(prev: GameState): GameState {
 
   const prevEvent = state.lastEvent;
   const afterLanding = resolveLanding(state, sum);
-  // Nếu đáp xuống ô trả tiền thuê thì giữ cả log tiền thuê, còn âm thanh ưu tiên xúc xắc trước
-  if (afterLanding.lastEvent !== "rent" && afterLanding.lastEvent !== "jail") {
+  if (
+    afterLanding.lastEvent !== "rent" &&
+    afterLanding.lastEvent !== "jail" &&
+    afterLanding.lastEvent !== "coin"
+  ) {
     afterLanding.lastEvent = prevEvent;
   }
   return afterLanding;
+}
+
+// BƯỚC 1 (Khi bật Nặn bát thủ công): Xóc xúc xắc nằm sẵn dưới bát, chờ người chơi kéo bát "Xin mời nặn!" rồi quân cờ mới nhảy!
+export function shakeBowlForRoll(prev: GameState): GameState {
+  if (prev.phase !== "playing" || prev.turnPhase !== "roll") return prev;
+  const current = prev.players[prev.currentPlayerIndex];
+  if (current.inPrison) return waitInPrison(prev);
+
+  const state = cloneState(prev);
+  state.activeCard = null;
+  const d1 = Math.floor(Math.random() * 6) + 1;
+  const d2 = Math.floor(Math.random() * 6) + 1;
+  state.dice = [d1, d2];
+  state.turnPhase = "squeeze";
+  state.turnDeadline = nextDeadline();
+  state.lastEvent = "dice";
+  state.logs = addLog(
+    state.logs,
+    `đã xóc bát xong — Xin mời nặn bát!`,
+    "special",
+    state.players[state.currentPlayerIndex]
+  );
+  return state;
+}
+
+// BƯỚC 2 (Khi người chơi kéo mở bát xong): Công bố kết quả xúc xắc và cho quân cờ nhảy từng ô!
+export function revealBowlAndMove(prev: GameState): GameState {
+  if (prev.phase !== "playing" || prev.turnPhase !== "squeeze") return prev;
+  const state = cloneState(prev);
+  const [d1, d2] = state.dice || [1, 1];
+  return executeMoveWithDice(state, d1, d2);
+}
+
+// Tung xúc xắc & tự mở bát di chuyển ngay (Chế độ Tự mở bát / Bot AI)
+export function rollDiceAndMove(prev: GameState): GameState {
+  if (prev.phase !== "playing") return prev;
+  if (prev.turnPhase === "squeeze") return revealBowlAndMove(prev);
+  if (prev.turnPhase !== "roll") return prev;
+
+  const current = prev.players[prev.currentPlayerIndex];
+  if (current.inPrison) return waitInPrison(prev);
+
+  const state = cloneState(prev);
+  state.activeCard = null;
+  const d1 = Math.floor(Math.random() * 6) + 1;
+  const d2 = Math.floor(Math.random() * 6) + 1;
+  return executeMoveWithDice(state, d1, d2);
 }
 
 export function buyCurrentTile(prev: GameState): GameState {
@@ -633,7 +791,7 @@ export function buyCurrentTile(prev: GameState): GameState {
   };
   state.logs = addLog(
     state.logs,
-    `bought 🏠 ${tile.name} (${formatVNDFull(tile.price)})`,
+    `đã mua 🏠 ${tile.name} (${formatVNDFull(tile.price)})`,
     "good",
     player
   );
@@ -666,7 +824,6 @@ export function skipBuying(prev: GameState): GameState {
     return state;
   }
 
-  // Nếu không bật luật Đấu giá: giống video Richup.io (00:01), bấm End Turn ở pha action sẽ kết thúc lượt luôn (nếu không âm tiền)
   state.turnPhase = "end";
   if (player.money >= 0) {
     return endTurn(state);
@@ -795,12 +952,7 @@ export function passAuction(prev: GameState, playerId: string): GameState {
   if (state.auction!.highestBidderId === playerId) return prev;
 
   state.auction!.passedPlayerIds.push(playerId);
-  state.logs = addLog(
-    state.logs,
-    `rút khỏi phiên đấu giá`,
-    "info",
-    player
-  );
+  state.logs = addLog(state.logs, `rút khỏi phiên đấu giá`, "info", player);
   return checkAuctionFinish(state);
 }
 
@@ -950,7 +1102,8 @@ export function declineTradeOffer(
   if (idx === -1) return prev;
 
   const trade = state.trades[idx];
-  if (trade.toPlayerId !== actorId && trade.fromPlayerId !== actorId) return prev;
+  if (trade.toPlayerId !== actorId && trade.fromPlayerId !== actorId)
+    return prev;
 
   const fromP = state.players.find((p) => p.id === trade.fromPlayerId);
   const toP = state.players.find((p) => p.id === trade.toPlayerId);
@@ -981,10 +1134,20 @@ export function buildHouse(prev: GameState, tileId: number): GameState {
   const state = cloneState(prev);
   const map = getMap(state.mapId);
   const player = state.players[state.currentPlayerIndex];
+
+  // Đang ở Nghỉ dưỡng thì cấm xây nhà (hủy hành động)
+  if (
+    (player.vacationTurns || 0) > 0 ||
+    map.tiles[player.position]?.type === "vacation"
+  ) {
+    return prev;
+  }
+
   const tile = map.tiles[tileId];
   const prop = state.properties[tileId];
 
-  if (!tile || tile.type !== "property" || !tile.houseCost || !prop) return prev;
+  if (!tile || tile.type !== "property" || !tile.houseCost || !prop)
+    return prev;
   if (prop.ownerId !== player.id || prop.mortgaged || prop.houses >= 5)
     return prev;
   if (!ownsFullGroup(map, state.properties, player.id, tile.group)) return prev;
@@ -1019,7 +1182,8 @@ export function sellHouse(prev: GameState, tileId: number): GameState {
   const tile = map.tiles[tileId];
   const prop = state.properties[tileId];
 
-  if (!tile || tile.type !== "property" || !tile.houseCost || !prop) return prev;
+  if (!tile || tile.type !== "property" || !tile.houseCost || !prop)
+    return prev;
   if (prop.ownerId !== player.id || prop.houses <= 0) return prev;
 
   if (state.rules.evenBuild) {
@@ -1092,7 +1256,7 @@ export function endTurn(prev: GameState): GameState {
   state.activeCard = null;
   state.turnDeadline = nextDeadline();
 
-  if (state.rolledDouble && !current.inPrison) {
+  if (state.rolledDouble && !current.inPrison && !(current.vacationTurns || 0)) {
     state.rolledDouble = false;
     state.turnPhase = "roll";
     state.lastEvent = "turn";
@@ -1105,19 +1269,8 @@ export function endTurn(prev: GameState): GameState {
     return state;
   }
 
-  let nextIdx = state.currentPlayerIndex;
-  for (let i = 0; i < state.players.length; i++) {
-    nextIdx = (nextIdx + 1) % state.players.length;
-    if (!state.players[nextIdx].bankrupt) break;
-  }
-
-  const nextPlayer = state.players[nextIdx];
-  state.currentPlayerIndex = nextIdx;
-  state.doublesCount = 0;
-  state.rolledDouble = false;
-  state.turnPhase = "roll";
   state.lastEvent = "turn";
-  return state;
+  return advanceToNextPlayer(state);
 }
 
 export function declareBankruptcy(prev: GameState): GameState {
@@ -1137,12 +1290,7 @@ export function declareBankruptcy(prev: GameState): GameState {
     (t) => t.fromPlayerId !== player.id && t.toPlayerId !== player.id
   );
   state.lastEvent = "bad";
-  state.logs = addLog(
-    state.logs,
-    `đã tuyên bố PHÁ SẢN!`,
-    "bad",
-    player
-  );
+  state.logs = addLog(state.logs, `đã tuyên bố PHÁ SẢN!`, "bad", player);
 
   const alive = state.players.filter((p) => !p.bankrupt);
   if (alive.length === 1) {
@@ -1159,19 +1307,8 @@ export function declareBankruptcy(prev: GameState): GameState {
     return state;
   }
 
-  let nextIdx = state.currentPlayerIndex;
-  for (let i = 0; i < state.players.length; i++) {
-    nextIdx = (nextIdx + 1) % state.players.length;
-    if (!state.players[nextIdx].bankrupt) break;
-  }
-  state.currentPlayerIndex = nextIdx;
-  state.doublesCount = 0;
-  state.rolledDouble = false;
-  state.turnPhase = "roll";
-  state.turnDeadline = nextDeadline();
-  state.activeCard = null;
   state.auction = null;
-  return state;
+  return advanceToNextPlayer(state);
 }
 
 // ==================== XỬ LÝ HẾT GIỜ 3 PHÚT ====================
@@ -1187,11 +1324,21 @@ export function handleTurnTimeout(prev: GameState): GameState {
   if (state.turnPhase === "roll") {
     state.logs = addLog(
       state.logs,
-      `hết 3 phút chờ, hệ thống tự tung xúc xắc`,
+      `hết 3 phút chờ, hệ thống tự xử lý lượt`,
       "info",
       player
     );
     return rollDiceAndMove(state);
+  }
+
+  if (state.turnPhase === "squeeze") {
+    state.logs = addLog(
+      state.logs,
+      `hết 3 phút chờ nặn bát, hệ thống tự mở bát`,
+      "info",
+      player
+    );
+    return revealBowlAndMove(state);
   }
 
   if (state.turnPhase === "action") {
@@ -1250,7 +1397,7 @@ export function handleTurnTimeout(prev: GameState): GameState {
       .filter((id) => state.properties[id].ownerId === player.id);
 
     let guard = 0;
-    while (state.players[state.currentPlayerIndex].money < 0 && guard < 40) {
+    while (state.players[state.currentPlayerIndex].money < 0 && guard < 60) {
       guard++;
       let progressed = false;
       for (const id of ownedIds) {
@@ -1369,8 +1516,16 @@ export function stepBotActions(prev: GameState): GameState {
 
   if (prev.activeCard) return { ...prev, activeCard: null };
 
+  if (prev.turnPhase === "squeeze") {
+    return revealBowlAndMove(prev);
+  }
+
   if (prev.turnPhase === "roll") {
-    if (player.inPrison && player.money >= 25_000_000) return payJailFine(prev);
+    if (player.inPrison) {
+      if ((player.jailFreeCards || 0) > 0) return useJailFreeCard(prev);
+      if (player.money >= 20_000_000) return payJailFine(prev);
+      return waitInPrison(prev);
+    }
     return rollDiceAndMove(prev);
   }
 

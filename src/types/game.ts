@@ -69,6 +69,8 @@ export interface Player {
   position: number;
   inPrison: boolean;
   prisonTurns: number;
+  jailFreeCards?: number;
+  vacationTurns?: number;
   bankrupt: boolean;
   isBot?: boolean;
 }
@@ -91,7 +93,8 @@ export interface Card {
     | { type: "move_relative"; steps: number }
     | { type: "go_to_prison" }
     | { type: "collect_from_all"; amount: number }
-    | { type: "pay_per_house"; houseFee: number; hotelFee: number };
+    | { type: "pay_per_house"; houseFee: number; hotelFee: number }
+    | { type: "get_out_of_jail_free" };
 }
 
 export interface LogEntry {
@@ -149,8 +152,8 @@ export interface GameState {
   dice: [number, number] | null;
   doublesCount: number;
   rolledDouble: boolean;
-  turnPhase: "roll" | "action" | "auction" | "end";
-  turnDeadline?: number | null;
+  turnPhase: "roll" | "squeeze" | "action" | "auction" | "end";
+  turnDeadline: number | null;
   vacationPot: number;
   activeCard: Card | null;
   auction: AuctionState | null;

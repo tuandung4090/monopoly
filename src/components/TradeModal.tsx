@@ -1,11 +1,11 @@
 "use client";
 
 import React, { useState } from "react";
-import { GameMap, GameState } from "@/types/game";
+import { GameMap, GameState, TradeOffer } from "@/types/game";
 import { formatVNDFull, formatVNDShort } from "@/lib/format";
 import { groupHasAnyHouses } from "@/engine/gameEngine";
 import PlayerAvatar from "./PlayerAvatar";
-import { X, ArrowLeftRight } from "lucide-react";
+import { X, ArrowLeftRight, Eye, Plane } from "lucide-react";
 
 interface TradeModalProps {
   map: GameMap;
@@ -129,7 +129,8 @@ export default function TradeModal({
                 Bạn đưa ({me.name})
               </span>
               <span className="text-[11px] text-gray-400">
-                Định giá: <b className="text-white">{formatVNDShort(offerTotalValue)}</b>
+                Định giá:{" "}
+                <b className="text-white">{formatVNDShort(offerTotalValue)}</b>
               </span>
             </div>
 
@@ -179,7 +180,11 @@ export default function TradeModal({
                         }`}
                       >
                         <span className="flex items-center gap-2.5 truncate">
-                          {t.image ? (
+                          {t.type === "airport" ? (
+                            <span className="flex h-9 w-12 items-center justify-center rounded-lg bg-[#241c40] shrink-0">
+                              <Plane className="h-5 w-5 text-sky-300" />
+                            </span>
+                          ) : t.image ? (
                             <img
                               src={t.image}
                               alt={t.name}
@@ -216,7 +221,8 @@ export default function TradeModal({
                 Bạn nhận ({target.name})
               </span>
               <span className="text-[11px] text-gray-400">
-                Định giá: <b className="text-white">{formatVNDShort(reqTotalValue)}</b>
+                Định giá:{" "}
+                <b className="text-white">{formatVNDShort(reqTotalValue)}</b>
               </span>
             </div>
 
@@ -231,7 +237,10 @@ export default function TradeModal({
                 value={requestTr}
                 onChange={(e) =>
                   setRequestTr(
-                    Math.min(maxTheirTr, Math.max(0, Number(e.target.value) || 0))
+                    Math.min(
+                      maxTheirTr,
+                      Math.max(0, Number(e.target.value) || 0)
+                    )
                   )
                 }
                 className="mt-1 w-full rounded-xl border border-white/15 bg-[#120d1d] px-3 py-2 text-sm font-bold text-amber-300 focus:border-purple-400 focus:outline-none"
@@ -239,7 +248,9 @@ export default function TradeModal({
             </div>
 
             <div className="space-y-1.5">
-              <div className="text-[11px] text-gray-400">Chọn tài sản muốn nhận:</div>
+              <div className="text-[11px] text-gray-400">
+                Chọn tài sản muốn nhận:
+              </div>
               <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
                 {theirTiles.length === 0 ? (
                   <p className="text-[11px] text-gray-500">
@@ -270,7 +281,11 @@ export default function TradeModal({
                         }`}
                       >
                         <span className="flex items-center gap-2.5 truncate">
-                          {t.image ? (
+                          {t.type === "airport" ? (
+                            <span className="flex h-9 w-12 items-center justify-center rounded-lg bg-[#241c40] shrink-0">
+                              <Plane className="h-5 w-5 text-sky-300" />
+                            </span>
+                          ) : t.image ? (
                             <img
                               src={t.image}
                               alt={t.name}
@@ -302,28 +317,253 @@ export default function TradeModal({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
-          <span className="text-xs text-gray-400">
-            Đưa <b className="text-emerald-300">{formatVNDFull(offerTr * 1_000_000)}</b> +{" "}
-            {offerTiles.length} đất ⇄ Nhận{" "}
-            <b className="text-purple-300">{formatVNDFull(requestTr * 1_000_000)}</b> +{" "}
-            {requestTiles.length} đất
-          </span>
-          <div className="flex gap-2">
-            <button
-              onClick={onClose}
-              className="rounded-xl bg-white/10 px-4 py-2 text-xs font-bold text-gray-200 hover:bg-white/20"
-            >
-              Hủy
-            </button>
-            <button
-              disabled={isEmptyTrade}
-              onClick={handleSend}
-              className="rounded-xl bg-[#7c4dff] px-5 py-2 text-xs font-bold text-white shadow-lg shadow-purple-600/30 hover:bg-[#8d62ff] disabled:opacity-40 transition"
-            >
-              Gửi đề nghị
-            </button>
+        <div className="flex justify-end gap-2.5 border-t border-white/10 pt-3">
+          <button
+            onClick={onClose}
+            className="rounded-2xl bg-white/10 px-5 py-2.5 text-xs font-bold text-gray-200 hover:bg-white/20"
+          >
+            Hủy
+          </button>
+          <button
+            disabled={isEmptyTrade}
+            onClick={handleSend}
+            className="rounded-2xl bg-gradient-to-r from-[#7c4dff] to-[#9b6bff] px-6 py-2.5 text-xs font-extrabold text-white shadow-lg shadow-purple-600/30 hover:brightness-110 disabled:opacity-40"
+          >
+            Gửi đề nghị giao dịch
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ==================== CỬA SỔ XEM CHI TIẾT GIAO DỊCH (CHO PHÉP NGƯỜI NGOÀI CHỈ XEM!) ====================
+
+export function TradeViewModal({
+  map,
+  gameState,
+  trade,
+  myId,
+  onClose,
+  onAccept,
+  onDecline,
+}: {
+  map: GameMap;
+  gameState: GameState;
+  trade: TradeOffer;
+  myId: string;
+  onClose: () => void;
+  onAccept?: () => void;
+  onDecline?: () => void;
+}) {
+  const fromPlayer = gameState.players.find((p) => p.id === trade.fromPlayerId);
+  const toPlayer = gameState.players.find((p) => p.id === trade.toPlayerId);
+  if (!fromPlayer || !toPlayer) return null;
+
+  const isRecipient = myId === trade.toPlayerId;
+  const isSender = myId === trade.fromPlayerId;
+  const isSpectator = !isRecipient && !isSender;
+
+  const offerTiles = trade.offerTileIds
+    .map((id) => map.tiles[id])
+    .filter(Boolean);
+  const reqTiles = trade.requestTileIds
+    .map((id) => map.tiles[id])
+    .filter(Boolean);
+
+  const offerTotal =
+    trade.offerMoney + offerTiles.reduce((s, t) => s + (t.price || 0), 0);
+  const reqTotal =
+    trade.requestMoney + reqTiles.reduce((s, t) => s + (t.price || 0), 0);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
+      <div className="w-full max-w-xl rounded-3xl border border-purple-400/35 bg-[#161126] p-6 shadow-2xl space-y-4">
+        <div className="flex items-center justify-between border-b border-white/10 pb-3">
+          <div className="flex items-center gap-2 text-base font-bold text-white">
+            <Eye className="h-5 w-5 text-purple-400" />
+            <span>Chi tiết Giao dịch</span>
+            {isSpectator && (
+              <span className="rounded-full bg-amber-400/15 border border-amber-400/40 px-2.5 py-0.5 text-[10px] font-bold text-amber-300">
+                Chỉ xem
+              </span>
+            )}
           </div>
+          <button
+            onClick={onClose}
+            className="rounded-xl p-1.5 text-gray-400 hover:bg-white/10 hover:text-white"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {/* Bên đưa đề nghị */}
+          <div className="rounded-2xl border border-emerald-400/25 bg-[#1c1630] p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <PlayerAvatar color={fromPlayer.color} size="xs" glow />
+                <span className="text-xs font-extrabold text-white">
+                  {fromPlayer.name} đưa
+                </span>
+              </div>
+              <span className="text-[11px] font-bold text-emerald-300">
+                Tổng: {formatVNDShort(offerTotal)}
+              </span>
+            </div>
+
+            <div className="rounded-xl bg-[#120d1d] px-3 py-2 text-xs">
+              Tiền mặt:{" "}
+              <b className="text-amber-300">
+                {formatVNDFull(trade.offerMoney)}
+              </b>
+            </div>
+
+            <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+              {offerTiles.length === 0 ? (
+                <p className="text-[11px] text-gray-500">Không kèm nhà đất.</p>
+              ) : (
+                offerTiles.map((t) => (
+                  <div
+                    key={t.id}
+                    className="flex items-center justify-between rounded-xl border border-white/10 bg-[#140f24] p-2 text-xs"
+                  >
+                    <span className="flex items-center gap-2 truncate">
+                      {t.type === "airport" ? (
+                        <span className="flex h-8 w-10 items-center justify-center rounded-md bg-[#241c40] shrink-0">
+                          <Plane className="h-4 w-4 text-sky-300" />
+                        </span>
+                      ) : (
+                        t.image && (
+                          <img
+                            src={t.image}
+                            alt={t.name}
+                            className="h-8 w-10 rounded-md object-cover shrink-0"
+                          />
+                        )
+                      )}
+                      <b className="truncate text-white">{t.name}</b>
+                    </span>
+                    <span className="text-[11px] font-bold text-amber-300">
+                      {formatVNDShort(t.price)}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* Bên nhận đề nghị */}
+          <div className="rounded-2xl border border-purple-400/25 bg-[#1c1630] p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <PlayerAvatar color={toPlayer.color} size="xs" glow />
+                <span className="text-xs font-extrabold text-white">
+                  {toPlayer.name} đưa lại
+                </span>
+              </div>
+              <span className="text-[11px] font-bold text-purple-300">
+                Tổng: {formatVNDShort(reqTotal)}
+              </span>
+            </div>
+
+            <div className="rounded-xl bg-[#120d1d] px-3 py-2 text-xs">
+              Tiền mặt:{" "}
+              <b className="text-amber-300">
+                {formatVNDFull(trade.requestMoney)}
+              </b>
+            </div>
+
+            <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+              {reqTiles.length === 0 ? (
+                <p className="text-[11px] text-gray-500">Không kèm nhà đất.</p>
+              ) : (
+                reqTiles.map((t) => (
+                  <div
+                    key={t.id}
+                    className="flex items-center justify-between rounded-xl border border-white/10 bg-[#140f24] p-2 text-xs"
+                  >
+                    <span className="flex items-center gap-2 truncate">
+                      {t.type === "airport" ? (
+                        <span className="flex h-8 w-10 items-center justify-center rounded-md bg-[#241c40] shrink-0">
+                          <Plane className="h-4 w-4 text-sky-300" />
+                        </span>
+                      ) : (
+                        t.image && (
+                          <img
+                            src={t.image}
+                            alt={t.name}
+                            className="h-8 w-10 rounded-md object-cover shrink-0"
+                          />
+                        )
+                      )}
+                      <b className="truncate text-white">{t.name}</b>
+                    </span>
+                    <span className="text-[11px] font-bold text-amber-300">
+                      {formatVNDShort(t.price)}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Phân quyền rõ ràng: Người ngoài CHỈ ĐƯỢC XEM, không bấm Đồng ý/Từ chối hộ được */}
+        <div className="flex items-center justify-between gap-2.5 border-t border-white/10 pt-3">
+          {isSpectator ? (
+            <>
+              <span className="text-[11px] text-gray-400">
+                👁️ Bạn đang xem giao dịch giữa <b>{fromPlayer.name}</b> và{" "}
+                <b>{toPlayer.name}</b>.
+              </span>
+              <button
+                onClick={onClose}
+                className="rounded-xl bg-[#7c4dff] px-5 py-2 text-xs font-bold text-white hover:bg-[#8d62ff]"
+              >
+                Đóng
+              </button>
+            </>
+          ) : isRecipient ? (
+            <div className="flex w-full justify-end gap-2">
+              <button
+                onClick={() => {
+                  onDecline?.();
+                  onClose();
+                }}
+                className="rounded-xl bg-rose-700 px-5 py-2 text-xs font-bold text-white hover:bg-rose-600"
+              >
+                Từ chối
+              </button>
+              <button
+                onClick={() => {
+                  onAccept?.();
+                  onClose();
+                }}
+                className="rounded-xl bg-emerald-600 px-5 py-2 text-xs font-extrabold text-white hover:bg-emerald-500"
+              >
+                Đồng ý giao dịch
+              </button>
+            </div>
+          ) : (
+            <div className="flex w-full justify-end gap-2">
+              <button
+                onClick={() => {
+                  onDecline?.();
+                  onClose();
+                }}
+                className="rounded-xl bg-rose-900/80 px-4 py-2 text-xs font-bold text-rose-200 hover:bg-rose-800"
+              >
+                Thu hồi đề nghị
+              </button>
+              <button
+                onClick={onClose}
+                className="rounded-xl bg-white/10 px-4 py-2 text-xs font-bold text-white hover:bg-white/20"
+              >
+                Đóng
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>

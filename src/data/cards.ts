@@ -53,10 +53,10 @@ export const CHANCE_CARDS: Card[] = [
     id: "c6",
     deck: "chance",
     title: "Chuyến bay tới trung tâm kinh tế",
-    description: "Tiến thẳng tới ô 39. Qua Bắt đầu được cộng 20 Triệu ₫.",
+    description: "Tiến thẳng tới Đô thị đắt giá nhất cuối bàn cờ. Qua Bắt đầu cộng 20 Triệu ₫.",
     image:
       "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/86/Ho_Chi_Minh_City%2C_City_Hall%2C_2020-01_CN-03.jpg/500px-Ho_Chi_Minh_City%2C_City_Hall%2C_2020-01_CN-03.jpg",
-    effect: { type: "move_to", tileId: 39, passStartBonus: true },
+    effect: { type: "move_to", tileId: -1, passStartBonus: true },
   },
   {
     id: "c7",
@@ -67,9 +67,29 @@ export const CHANCE_CARDS: Card[] = [
       "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/77/US_131%2C_M-6%2C_68th_St_interchange.jpg/500px-US_131%2C_M-6%2C_68th_St_interchange.jpg",
     effect: { type: "money", amount: -5 * M },
   },
+  {
+    id: "c8",
+    deck: "chance",
+    title: "Lệnh Ân Xá Đặc Biệt",
+    description:
+      "Nhận 1 Vé Ra Tù Miễn Phí! Cất giữ trong túi và bấm dùng bất cứ khi nào đến lượt bạn đang ở tù.",
+    image:
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/60/Solex_99_30_padlock_with_keys_%28DSCF2659%29.jpg/500px-Solex_99_30_padlock_with_keys_%28DSCF2659%29.jpg",
+    effect: { type: "get_out_of_jail_free" },
+  },
 ];
 
 export const TREASURE_CARDS: Card[] = [
+  {
+    id: "t0",
+    deck: "treasure",
+    title: "Vé Ra Tù Miễn Phí",
+    description:
+      "Kho báu Khí Vận! Giữ lại vé này để mở khóa ra tù miễn phí (tiết kiệm 5 Triệu ₫) khi đến lượt bạn.",
+    image:
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/60/Solex_99_30_padlock_with_keys_%28DSCF2659%29.jpg/500px-Solex_99_30_padlock_with_keys_%28DSCF2659%29.jpg",
+    effect: { type: "get_out_of_jail_free" },
+  },
   {
     id: "t1",
     deck: "treasure",
@@ -123,5 +143,15 @@ export const TREASURE_CARDS: Card[] = [
     image:
       "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4d/Columbia_University%2C_NYC_%28June_2014%29_-_09.JPG/500px-Columbia_University%2C_NYC_%28June_2014%29_-_09.JPG",
     effect: { type: "money", amount: -10 * M },
+  },
+  {
+    id: "t7",
+    deck: "treasure",
+    title: "Chìa Khóa Vàng Khí Vận",
+    description:
+      "Bạn nhặt được Vé Ra Tù Miễn Phí trong rương Khí Vận! Được lưu vào hành trang để dùng khi vào tù.",
+    image:
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/30/ColonialEraChestMayer.jpg/500px-ColonialEraChestMayer.jpg",
+    effect: { type: "get_out_of_jail_free" },
   },
 ];

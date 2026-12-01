@@ -107,7 +107,6 @@ class SoundManager {
     } catch {}
   }
 
-  // Tiếng bước nhảy "pốc" chuẩn video Richup.io khi quân cờ lướt qua từng ô
   private playStepHop(stepIndex = 0) {
     const ctx = this.getCtx();
     if (!ctx) return;
@@ -131,19 +130,35 @@ class SoundManager {
   }
 
   private playRealisticDiceRoll(isDouble = false) {
-    const shakeTimes = [0, 0.045, 0.095, 0.14, 0.195, 0.25, 0.31];
+    const shakeTimes = [0, 0.045, 0.09, 0.135, 0.185, 0.24, 0.3, 0.365];
     shakeTimes.forEach((t, i) => {
-      this.diceClack(t, 0.65 + (i % 2) * 0.25, 1.15);
+      this.diceClack(t, 0.7 + (i % 2) * 0.25, 1.18);
     });
-    this.diceClack(0.38, 1.0, 0.92);
-    this.diceClack(0.46, 0.72, 0.98);
-    this.diceClack(0.53, 0.45, 1.05);
+    this.diceClack(0.43, 1.0, 0.92);
+    this.diceClack(0.51, 0.72, 0.98);
+    this.diceClack(0.58, 0.45, 1.05);
 
     if (isDouble) {
       [587, 784, 988, 1175, 1568].forEach((f, idx) => {
-        this.beep(f, 0.18, "triangle", 0.5 + idx * 0.06, 0.13);
+        this.beep(f, 0.18, "triangle", 0.52 + idx * 0.06, 0.13);
       });
     }
+  }
+
+  // Tiếng xóc đĩa / lắc bát sứ giòn rã
+  playBowlShake() {
+    if (this.muted) return;
+    const clacks = [0, 0.05, 0.1, 0.15, 0.21, 0.27, 0.33, 0.4, 0.48, 0.56];
+    clacks.forEach((t, idx) => {
+      this.diceClack(t, 0.8 + (idx % 3) * 0.15, 1.25 + (idx % 2) * 0.12);
+    });
+  }
+
+  // Tiếng mở bát sáng gọn
+  playBowlOpen() {
+    if (this.muted) return;
+    this.beep(520, 0.08, "sine", 0, 0.12);
+    this.beep(880, 0.16, "triangle", 0.05, 0.14);
   }
 
   playStep(stepIndex = 0) {
@@ -169,7 +184,6 @@ class SoundManager {
         this.playStepHop(0);
         break;
       case "turn":
-        // Chuông êm khi chuyển lượt (giống giây 00:04, 00:15 trong video)
         this.beep(440, 0.09, "sine", 0, 0.11);
         this.beep(587.33, 0.16, "sine", 0.075, 0.13);
         break;
@@ -184,13 +198,11 @@ class SoundManager {
         this.beep(220, 0.3, "sawtooth", 0.36, 0.1);
         break;
       case "buy":
-        // Chuông ngân "Ding!" sáng trong trẻo giống hệt giây 00:03, 00:07, 00:18 trong video
         this.beep(1174.66, 0.35, "sine", 0, 0.16);
         this.beep(2349.32, 0.28, "sine", 0.015, 0.08);
         this.beep(1567.98, 0.42, "sine", 0.08, 0.14);
         break;
       case "rent":
-        // Tiếng xu kim loại leng keng khi trả tiền thuê (giây 00:10 trong video)
         this.beep(2093, 0.07, "triangle", 0, 0.11);
         this.beep(2637, 0.08, "triangle", 0.055, 0.11);
         this.beep(3136, 0.14, "sine", 0.11, 0.12);
@@ -200,25 +212,24 @@ class SoundManager {
         this.beep(1318, 0.22, "sine", 0.08, 0.12);
         break;
       case "bad":
-        this.beep(280, 0.14, "sawtooth", 0, 0.09);
+        this.beep(280, 0.14, "sawtooth", 0, 0.08);
         this.beep(196, 0.24, "sawtooth", 0.14, 0.09);
         break;
       case "build":
-        this.beep(330, 0.08, "square", 0, 0.08);
-        this.beep(440, 0.1, "square", 0.08, 0.08);
-        this.beep(554, 0.15, "square", 0.16, 0.09);
+        this.beep(392, 0.07, "square", 0, 0.07);
+        this.beep(523, 0.09, "square", 0.07, 0.08);
+        this.beep(659, 0.14, "triangle", 0.14, 0.11);
         break;
       case "bid":
-        this.beep(620, 0.08, "triangle", 0, 0.12);
-        this.beep(784, 0.1, "triangle", 0.06, 0.11);
+        this.beep(660, 0.08, "triangle", 0, 0.12);
         break;
       case "trade":
-        this.beep(587, 0.09, "sine", 0, 0.11);
-        this.beep(880, 0.16, "sine", 0.1, 0.12);
+        this.beep(587, 0.09, "sine", 0, 0.1);
+        this.beep(880, 0.15, "sine", 0.09, 0.11);
         break;
       case "win":
-        [523, 659, 784, 1046, 1318, 1568].forEach((f, idx) =>
-          this.beep(f, 0.26, "triangle", idx * 0.11, 0.15)
+        [523, 659, 784, 1046, 1318].forEach((f, idx) =>
+          this.beep(f, 0.24, "triangle", idx * 0.11, 0.15)
         );
         break;
     }
