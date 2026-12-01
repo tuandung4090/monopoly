@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ref, set, get } from "firebase/database";
 import { db } from "@/lib/firebase";
@@ -34,6 +34,11 @@ export default function HomePage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
+  useEffect(() => {
+    const saved = localStorage.getItem("ctp_player_name");
+    if (saved) setPlayerName(saved);
+  }, []);
+
   const handleCreateRoom = async () => {
     const name = playerName.trim() || "Tỷ Phú 1";
     setLoading(true);
@@ -52,7 +57,7 @@ export default function HomePage() {
           startingCash: 150_000_000,
           x2FullSet: true,
           vacationCash: true,
-          auction: false,
+          auction: true,
           noRentInPrison: false,
           mortgage: true,
           evenBuild: true,
@@ -64,6 +69,7 @@ export default function HomePage() {
             name,
             color: PLAYER_COLORS[0],
             joinedAt: Date.now(),
+            isBot: false,
           },
         },
         gameState: null,
@@ -115,7 +121,7 @@ export default function HomePage() {
             CỜ TỶ PHÚ <span className="text-purple-400">VN</span>
           </h1>
           <p className="text-xs text-gray-400">
-            Chơi Online miễn phí cùng bạn bè • Tiền VNĐ • Nhiều bản đồ
+            Chơi Online miễn phí cùng bạn bè • Tiền VNĐ • Đấu giá & Giao dịch
           </p>
         </div>
 
@@ -144,7 +150,9 @@ export default function HomePage() {
 
           <div className="relative flex items-center py-1">
             <div className="flex-grow border-t border-white/10" />
-            <span className="mx-3 text-[11px] uppercase text-gray-500">hoặc vào phòng có sẵn</span>
+            <span className="mx-3 text-[11px] uppercase text-gray-500">
+              hoặc vào phòng có sẵn
+            </span>
             <div className="flex-grow border-t border-white/10" />
           </div>
 

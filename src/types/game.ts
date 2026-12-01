@@ -10,6 +10,16 @@ export type TileType =
   | "vacation"
   | "go_to_prison";
 
+export type SoundEventName =
+  | "dice"
+  | "buy"
+  | "coin"
+  | "bad"
+  | "build"
+  | "bid"
+  | "trade"
+  | "win";
+
 export interface Tile {
   id: number;
   name: string;
@@ -55,6 +65,7 @@ export interface Player {
   bankrupt: boolean;
   isBot?: boolean;
 }
+
 export interface PropertyState {
   ownerId: string | null;
   houses: number; // 0..4 là nhà, 5 là khách sạn
@@ -81,6 +92,24 @@ export interface LogEntry {
   tone?: "info" | "good" | "bad" | "special";
 }
 
+export interface TradeOffer {
+  id: string;
+  fromPlayerId: string;
+  toPlayerId: string;
+  offerMoney: number;
+  requestMoney: number;
+  offerTileIds: number[];
+  requestTileIds: number[];
+  createdAt: number;
+}
+
+export interface AuctionState {
+  tileId: number;
+  currentBid: number;
+  highestBidderId: string | null;
+  passedPlayerIds: string[];
+}
+
 export interface GameState {
   phase: "lobby" | "playing" | "finished";
   mapId: string;
@@ -91,9 +120,12 @@ export interface GameState {
   dice: [number, number] | null;
   doublesCount: number;
   rolledDouble: boolean;
-  turnPhase: "roll" | "action" | "end";
+  turnPhase: "roll" | "action" | "auction" | "end";
   vacationPot: number;
   activeCard: Card | null;
+  auction: AuctionState | null;
+  trades: TradeOffer[];
   logs: LogEntry[];
   winnerId: string | null;
+  lastEvent?: SoundEventName | null;
 }

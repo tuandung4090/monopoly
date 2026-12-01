@@ -1,7 +1,17 @@
 import { MAPS } from "@/data/maps";
 import { CHANCE_CARDS, TREASURE_CARDS } from "@/data/cards";
 import { formatVNDFull } from "@/lib/format";
-import { Card, GameMap, GameRules, GameState, LogEntry, Player, PropertyState, Tile } from "@/types/game";
+import {
+  Card,
+  GameMap,
+  GameRules,
+  GameState,
+  LogEntry,
+  Player,
+  PropertyState,
+  Tile,
+  TradeOffer,
+} from "@/types/game";
 
 const START_BONUS = 20_000_000;
 const JAIL_FINE = 5_000_000;
@@ -67,8 +77,11 @@ export function createInitialGameState(
     turnPhase: "roll",
     vacationPot: 0,
     activeCard: null,
+    auction: null,
+    trades: [],
     logs: addLog([], `Ván đấu bắt đầu! Lượt của ${players[0].name}.`, "special"),
     winnerId: null,
+    lastEvent: null,
   };
 }
 
@@ -80,7 +93,38 @@ export function ownsFullGroup(
 ): boolean {
   if (!group) return false;
   const groupTiles = map.tiles.filter((t) => t.group === group);
-  return groupTiles.every((t) => properties[t.id]?.ownerId === ownerId);
+  return groupTiles.length > 0 && groupTiles.every((t) => properties[t.id]?.ownerId === ownerId);
+}
+
+export function groupHasAnyHouses(
+  map: GameMap,
+  properties: Record<number, PropertyState>,
+  group?: string
+): boolean {
+  if (!group) return false;
+  return map.tiles.some((t) => t.group === group && (properties[t.id]?.houses || 0) > 0);
+}
+
+export function calculatePlayerNetWorth(
+  map: GameMap,
+  state: GameState,
+  playerId: string
+): number {
+  const player = state.players.find((p) => p.id === playerId);
+  if (!player || player.bankrupt) return 0;
+
+  let total = player.money;
+  for (const tile of map.tiles) {
+    const prop = state.properties[tile.id];
+    if (prop?.ownerId === playerId) {
+      const baseValue = tile.price || 0;
+      total += prop.mortgaged ? Math.floor(baseValue * 0.5) : baseValue;
+      if (prop.houses > 0 && tile.houseCost) {
+        total += prop.houses * Math.floor(tile.houseCost * 0.5);
+      }
+    }
+  }
+  return total;
 }
 
 function calculateRent(
@@ -98,7 +142,10 @@ function calculateRent(
 
   if (tile.type === "airport") {
     const ownedAirports = map.tiles.filter(
-      (t) => t.type === "airport" && state.properties[t.id]?.ownerId === ownerId && !state.properties[t.id]?.mortgaged
+      (t) =>
+        t.type === "airport" &&
+        state.properties[t.id]?.ownerId === ownerId &&
+        !state.properties[t.id]?.mortgaged
     ).length;
     const table = [0, 2_500_000, 5_000_000, 10_000_000, 20_000_000];
     return table[Math.min(ownedAirports, 4)];
@@ -106,14 +153,21 @@ function calculateRent(
 
   if (tile.type === "utility") {
     const ownedUtilities = map.tiles.filter(
-      (t) => t.type === "utility" && state.properties[t.id]?.ownerId === ownerId && !state.properties[t.id]?.mortgaged
+      (t) =>
+        t.type === "utility" &&
+        state.properties[t.id]?.ownerId === ownerId &&
+        !state.properties[t.id]?.mortgaged
     ).length;
     return ownedUtilities >= 2 ? diceSum * 1_000_000 : diceSum * 400_000;
   }
 
   if (tile.type === "property" && tile.rent) {
     const houses = prop.houses;
-    if (houses === 0 && state.rules.x2FullSet && ownsFullGroup(map, state.properties, ownerId, tile.group)) {
+    if (
+      houses === 0 &&
+      state.rules.x2FullSet &&
+      ownsFullGroup(map, state.properties, ownerId, tile.group)
+    ) {
       return tile.rent[0] * 2;
     }
     return tile.rent[Math.min(houses, 5)];
@@ -139,6 +193,7 @@ function resolveLanding(state: GameState, diceSum: number): GameState {
     state.rolledDouble = false;
     state.doublesCount = 0;
     state.turnPhase = "end";
+    state.lastEvent = "bad";
     state.logs = addLog(state.logs, `🚓 ${player.name} bị bắt vào NHÀ TÙ!`, "bad");
     return state;
   }
@@ -146,6 +201,7 @@ function resolveLanding(state: GameState, diceSum: number): GameState {
   if (tile.type === "vacation") {
     if (state.rules.vacationCash && state.vacationPot > 0) {
       player.money += state.vacationPot;
+      state.lastEvent = "coin";
       state.logs = addLog(
         state.logs,
         `🏝️ ${player.name} trúng hũ Nghỉ dưỡng +${formatVNDFull(state.vacationPot)}!`,
@@ -163,6 +219,7 @@ function resolveLanding(state: GameState, diceSum: number): GameState {
     const fee = tile.taxAmount || 10_000_000;
     player.money -= fee;
     if (state.rules.vacationCash) state.vacationPot += fee;
+    state.lastEvent = "bad";
     state.logs = addLog(
       state.logs,
       `💸 ${player.name} nộp ${tile.name}: -${formatVNDFull(fee)}.`,
@@ -174,7 +231,7 @@ function resolveLanding(state: GameState, diceSum: number): GameState {
 
   if (tile.type === "chance" || tile.type === "treasure") {
     const deck = tile.type === "chance" ? CHANCE_CARDS : TREASURE_CARDS;
-    const card: Card = deck[Math.floor(Math.random() * deck.length)];
+    const card: Card = structuredClone(deck[Math.floor(Math.random() * deck.length)]);
     state.activeCard = card;
     state.logs = addLog(
       state.logs,
@@ -184,11 +241,10 @@ function resolveLanding(state: GameState, diceSum: number): GameState {
     return applyCardEffect(state, card, diceSum);
   }
 
-  // Đất, Sân bay, Điện/Nước
   if (tile.type === "property" || tile.type === "airport" || tile.type === "utility") {
     const prop = state.properties[tile.id];
     if (!prop || !prop.ownerId) {
-      state.turnPhase = "action"; // Chờ mua hoặc bỏ qua
+      state.turnPhase = "action";
       return state;
     }
 
@@ -202,15 +258,24 @@ function resolveLanding(state: GameState, diceSum: number): GameState {
     if (rent > 0 && owner) {
       player.money -= rent;
       owner.money += rent;
+      state.lastEvent = "bad";
       state.logs = addLog(
         state.logs,
         `💰 ${player.name} trả tiền thuê ${tile.name} cho ${owner.name}: ${formatVNDFull(rent)}.`,
         "bad"
       );
     } else if (prop.mortgaged) {
-      state.logs = addLog(state.logs, `🔒 ${tile.name} đang bị cầm cố nên không thu tiền thuê.`, "info");
+      state.logs = addLog(
+        state.logs,
+        `🔒 ${tile.name} đang bị cầm cố nên không thu tiền thuê.`,
+        "info"
+      );
     } else if (owner?.inPrison && state.rules.noRentInPrison) {
-      state.logs = addLog(state.logs, `⛓️ ${owner.name} đang ở tù nên không được thu tiền thuê.`, "info");
+      state.logs = addLog(
+        state.logs,
+        `⛓️ ${owner.name} đang ở tù nên không được thu tiền thuê.`,
+        "info"
+      );
     }
     state.turnPhase = "end";
     return state;
@@ -229,6 +294,7 @@ function applyCardEffect(state: GameState, card: Card, diceSum: number): GameSta
     if (ef.amount < 0 && state.rules.vacationCash) {
       state.vacationPot += Math.abs(ef.amount);
     }
+    state.lastEvent = ef.amount >= 0 ? "coin" : "bad";
     state.turnPhase = "end";
     return state;
   }
@@ -239,6 +305,7 @@ function applyCardEffect(state: GameState, card: Card, diceSum: number): GameSta
     player.prisonTurns = 0;
     state.rolledDouble = false;
     state.doublesCount = 0;
+    state.lastEvent = "bad";
     state.turnPhase = "end";
     return state;
   }
@@ -252,6 +319,7 @@ function applyCardEffect(state: GameState, card: Card, diceSum: number): GameSta
       }
     }
     player.money += total;
+    state.lastEvent = "coin";
     state.turnPhase = "end";
     return state;
   }
@@ -267,16 +335,31 @@ function applyCardEffect(state: GameState, card: Card, diceSum: number): GameSta
     if (fee > 0) {
       player.money -= fee;
       if (state.rules.vacationCash) state.vacationPot += fee;
-      state.logs = addLog(state.logs, `🔧 ${player.name} trả phí bảo trì ${formatVNDFull(fee)}.`, "bad");
+      state.lastEvent = "bad";
+      state.logs = addLog(
+        state.logs,
+        `🔧 ${player.name} trả phí bảo trì ${formatVNDFull(fee)}.`,
+        "bad"
+      );
+    } else {
+      state.logs = addLog(
+        state.logs,
+        `🔧 ${player.name} chưa xây nhà/khách sạn nên không tốn phí bảo trì.`,
+        "info"
+      );
     }
     state.turnPhase = "end";
     return state;
   }
 
   if (ef.type === "move_to") {
-    if (ef.passStartBonus && ef.tileId <= player.position) {
+    if (ef.passStartBonus && ef.tileId < player.position) {
       player.money += START_BONUS;
-      state.logs = addLog(state.logs, `⏩ ${player.name} qua ô Bắt đầu +${formatVNDFull(START_BONUS)}.`, "good");
+      state.logs = addLog(
+        state.logs,
+        `⏩ ${player.name} qua ô Bắt đầu +${formatVNDFull(START_BONUS)}.`,
+        "good"
+      );
     }
     player.position = ef.tileId;
     return resolveLanding(state, diceSum);
@@ -300,7 +383,12 @@ export function payJailFine(prev: GameState): GameState {
   if (state.rules.vacationCash) state.vacationPot += JAIL_FINE;
   player.inPrison = false;
   player.prisonTurns = 0;
-  state.logs = addLog(state.logs, `🔓 ${player.name} đóng bảo lãnh ${formatVNDFull(JAIL_FINE)} để ra tù.`, "info");
+  state.lastEvent = "coin";
+  state.logs = addLog(
+    state.logs,
+    `🔓 ${player.name} đóng bảo lãnh ${formatVNDFull(JAIL_FINE)} để ra tù.`,
+    "info"
+  );
   return state;
 }
 
@@ -308,6 +396,7 @@ export function rollDiceAndMove(prev: GameState): GameState {
   if (prev.phase !== "playing" || prev.turnPhase !== "roll") return prev;
   const state = cloneState(prev);
   state.activeCard = null;
+  state.lastEvent = "dice";
 
   const player = state.players[state.currentPlayerIndex];
   const d1 = Math.floor(Math.random() * 6) + 1;
@@ -317,13 +406,16 @@ export function rollDiceAndMove(prev: GameState): GameState {
 
   state.dice = [d1, d2];
 
-  // Đang ở tù
   if (player.inPrison) {
     if (isDouble) {
       player.inPrison = false;
       player.prisonTurns = 0;
-      state.rolledDouble = false; // Ra tù bằng đổ đôi không được tung thêm
-      state.logs = addLog(state.logs, `🎲 ${player.name} đổ đôi [${d1}-${d2}] và thoát tù!`, "good");
+      state.rolledDouble = false;
+      state.logs = addLog(
+        state.logs,
+        `🎲 ${player.name} đổ đôi [${d1}-${d2}] và thoát tù!`,
+        "good"
+      );
     } else {
       player.prisonTurns += 1;
       if (player.prisonTurns >= 3) {
@@ -356,7 +448,12 @@ export function rollDiceAndMove(prev: GameState): GameState {
         state.doublesCount = 0;
         state.rolledDouble = false;
         state.turnPhase = "end";
-        state.logs = addLog(state.logs, `🚓 ${player.name} đổ đôi 3 lần liên tiếp → VÀO TÙ!`, "bad");
+        state.lastEvent = "bad";
+        state.logs = addLog(
+          state.logs,
+          `🚓 ${player.name} đổ đôi 3 lần liên tiếp → VÀO TÙ!`,
+          "bad"
+        );
         return state;
       }
       state.rolledDouble = true;
@@ -369,7 +466,11 @@ export function rollDiceAndMove(prev: GameState): GameState {
   const newPos = (oldPos + sum) % 40;
   if (oldPos + sum >= 40) {
     player.money += START_BONUS;
-    state.logs = addLog(state.logs, `⏩ ${player.name} qua ô Bắt đầu +${formatVNDFull(START_BONUS)}.`, "good");
+    state.logs = addLog(
+      state.logs,
+      `⏩ ${player.name} qua ô Bắt đầu +${formatVNDFull(START_BONUS)}.`,
+      "good"
+    );
   }
   player.position = newPos;
 
@@ -396,6 +497,7 @@ export function buyCurrentTile(prev: GameState): GameState {
   player.money -= tile.price;
   state.properties[tile.id] = { ownerId: player.id, houses: 0, mortgaged: false };
   state.turnPhase = "end";
+  state.lastEvent = "buy";
   state.logs = addLog(
     state.logs,
     `🏠 ${player.name} đã mua ${tile.name} với giá ${formatVNDFull(tile.price)}.`,
@@ -409,10 +511,268 @@ export function skipBuying(prev: GameState): GameState {
   const state = cloneState(prev);
   const map = getMap(state.mapId);
   const player = state.players[state.currentPlayerIndex];
+  const tile = map.tiles[player.position];
+
+  if (state.rules.auction && tile.price) {
+    state.turnPhase = "auction";
+    state.auction = {
+      tileId: tile.id,
+      currentBid: 0,
+      highestBidderId: null,
+      passedPlayerIds: [],
+    };
+    state.lastEvent = "bid";
+    state.logs = addLog(
+      state.logs,
+      `🔨 ${player.name} không mua ${tile.name} → MỞ ĐẤU GIÁ cho cả phòng!`,
+      "special"
+    );
+    return state;
+  }
+
   state.turnPhase = "end";
-  state.logs = addLog(state.logs, `⏭️ ${player.name} bỏ qua không mua ${map.tiles[player.position].name}.`, "info");
+  state.logs = addLog(state.logs, `⏭️ ${player.name} bỏ qua không mua ${tile.name}.`, "info");
   return state;
 }
+
+// ==================== ĐẤU GIÁ (AUCTION) ====================
+
+function checkAuctionFinish(state: GameState): GameState {
+  if (!state.auction) return state;
+  const map = getMap(state.mapId);
+  const tile = map.tiles[state.auction.tileId];
+  const alivePlayers = state.players.filter((p) => !p.bankrupt);
+  const remaining = alivePlayers.filter(
+    (p) => !state.auction!.passedPlayerIds.includes(p.id)
+  );
+
+  // Chỉ còn 1 người chưa bỏ cuộc và người đó đã đặt giá cao nhất
+  if (remaining.length === 1 && state.auction.highestBidderId === remaining[0].id) {
+    const winner = remaining[0];
+    winner.money -= state.auction.currentBid;
+    state.properties[tile.id] = { ownerId: winner.id, houses: 0, mortgaged: false };
+    state.logs = addLog(
+      state.logs,
+      `🔨 ${winner.name} thắng đấu giá ${tile.name} với giá ${formatVNDFull(state.auction.currentBid)}!`,
+      "good"
+    );
+    state.auction = null;
+    state.turnPhase = "end";
+    state.lastEvent = "buy";
+    return state;
+  }
+
+  // Tất cả đều bỏ cuộc
+  if (remaining.length === 0) {
+    if (state.auction.highestBidderId) {
+      const winner = state.players.find((p) => p.id === state.auction!.highestBidderId);
+      if (winner) {
+        winner.money -= state.auction.currentBid;
+        state.properties[tile.id] = { ownerId: winner.id, houses: 0, mortgaged: false };
+        state.logs = addLog(
+          state.logs,
+          `🔨 ${winner.name} thắng đấu giá ${tile.name} với giá ${formatVNDFull(state.auction.currentBid)}!`,
+          "good"
+        );
+        state.lastEvent = "buy";
+      }
+    } else {
+      state.logs = addLog(
+        state.logs,
+        `🔨 Đấu giá ${tile.name} kết thúc: không có ai mua.`,
+        "info"
+      );
+    }
+    state.auction = null;
+    state.turnPhase = "end";
+  }
+
+  return state;
+}
+
+export function placeAuctionBid(
+  prev: GameState,
+  playerId: string,
+  increment: number
+): GameState {
+  if (prev.turnPhase !== "auction" || !prev.auction || increment <= 0) return prev;
+  const state = cloneState(prev);
+  const player = state.players.find((p) => p.id === playerId && !p.bankrupt);
+  if (!player) return prev;
+  if (state.auction!.passedPlayerIds.includes(playerId)) return prev;
+
+  const nextBid = state.auction!.currentBid + increment;
+  if (player.money < nextBid) return prev;
+
+  state.auction!.currentBid = nextBid;
+  state.auction!.highestBidderId = playerId;
+  state.lastEvent = "bid";
+  state.logs = addLog(
+    state.logs,
+    `🔨 ${player.name} trả giá ${formatVNDFull(nextBid)} cho ${getMap(state.mapId).tiles[state.auction!.tileId].name}.`,
+    "info"
+  );
+  return checkAuctionFinish(state);
+}
+
+export function passAuction(prev: GameState, playerId: string): GameState {
+  if (prev.turnPhase !== "auction" || !prev.auction) return prev;
+  const state = cloneState(prev);
+  const player = state.players.find((p) => p.id === playerId && !p.bankrupt);
+  if (!player) return prev;
+  if (state.auction!.passedPlayerIds.includes(playerId)) return prev;
+  if (state.auction!.highestBidderId === playerId) return prev;
+
+  state.auction!.passedPlayerIds.push(playerId);
+  state.logs = addLog(state.logs, `🏳️ ${player.name} rút khỏi phiên đấu giá.`, "info");
+  return checkAuctionFinish(state);
+}
+
+// ==================== GIAO DỊCH (TRADE) ====================
+
+export function createTradeOffer(
+  prev: GameState,
+  fromPlayerId: string,
+  toPlayerId: string,
+  offerMoney: number,
+  requestMoney: number,
+  offerTileIds: number[],
+  requestTileIds: number[]
+): GameState {
+  if (fromPlayerId === toPlayerId) return prev;
+  const cleanOfferMoney = Math.max(0, Math.floor(offerMoney));
+  const cleanReqMoney = Math.max(0, Math.floor(requestMoney));
+
+  if (
+    cleanOfferMoney === 0 &&
+    cleanReqMoney === 0 &&
+    offerTileIds.length === 0 &&
+    requestTileIds.length === 0
+  ) {
+    return prev;
+  }
+
+  const state = cloneState(prev);
+  const map = getMap(state.mapId);
+  const fromPlayer = state.players.find((p) => p.id === fromPlayerId && !p.bankrupt);
+  const toPlayer = state.players.find((p) => p.id === toPlayerId && !p.bankrupt);
+  if (!fromPlayer || !toPlayer) return prev;
+  if (fromPlayer.money < cleanOfferMoney || toPlayer.money < cleanReqMoney) return prev;
+
+  for (const tid of offerTileIds) {
+    if (state.properties[tid]?.ownerId !== fromPlayer.id) return prev;
+    if (groupHasAnyHouses(map, state.properties, map.tiles[tid]?.group)) return prev;
+  }
+  for (const tid of requestTileIds) {
+    if (state.properties[tid]?.ownerId !== toPlayer.id) return prev;
+    if (groupHasAnyHouses(map, state.properties, map.tiles[tid]?.group)) return prev;
+  }
+
+  const trade: TradeOffer = {
+    id: `tr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+    fromPlayerId,
+    toPlayerId,
+    offerMoney: cleanOfferMoney,
+    requestMoney: cleanReqMoney,
+    offerTileIds: [...offerTileIds],
+    requestTileIds: [...requestTileIds],
+    createdAt: Date.now(),
+  };
+
+  state.trades = [trade, ...(state.trades || [])];
+  state.lastEvent = "trade";
+  state.logs = addLog(
+    state.logs,
+    `🤝 ${fromPlayer.name} gửi đề nghị giao dịch cho ${toPlayer.name}.`,
+    "special"
+  );
+  return state;
+}
+
+export function acceptTradeOffer(
+  prev: GameState,
+  tradeId: string,
+  actorId: string
+): GameState {
+  const state = cloneState(prev);
+  const map = getMap(state.mapId);
+  const idx = (state.trades || []).findIndex((t) => t.id === tradeId);
+  if (idx === -1) return prev;
+
+  const trade = state.trades[idx];
+  if (trade.toPlayerId !== actorId) return prev;
+
+  const fromP = state.players.find((p) => p.id === trade.fromPlayerId && !p.bankrupt);
+  const toP = state.players.find((p) => p.id === trade.toPlayerId && !p.bankrupt);
+  if (!fromP || !toP) return prev;
+
+  if (fromP.money < trade.offerMoney || toP.money < trade.requestMoney) return prev;
+  for (const tid of trade.offerTileIds) {
+    if (state.properties[tid]?.ownerId !== fromP.id) return prev;
+    if (groupHasAnyHouses(map, state.properties, map.tiles[tid]?.group)) return prev;
+  }
+  for (const tid of trade.requestTileIds) {
+    if (state.properties[tid]?.ownerId !== toP.id) return prev;
+    if (groupHasAnyHouses(map, state.properties, map.tiles[tid]?.group)) return prev;
+  }
+
+  fromP.money = fromP.money - trade.offerMoney + trade.requestMoney;
+  toP.money = toP.money - trade.requestMoney + trade.offerMoney;
+
+  const movedTiles = new Set<number>([...trade.offerTileIds, ...trade.requestTileIds]);
+  for (const tid of trade.offerTileIds) {
+    state.properties[tid].ownerId = toP.id;
+  }
+  for (const tid of trade.requestTileIds) {
+    state.properties[tid].ownerId = fromP.id;
+  }
+
+  // Xóa giao dịch vừa khớp và các giao dịch cũ có dính tới những mảnh đất vừa đổi chủ
+  state.trades = state.trades.filter(
+    (t) =>
+      t.id !== tradeId &&
+      !t.offerTileIds.some((id) => movedTiles.has(id)) &&
+      !t.requestTileIds.some((id) => movedTiles.has(id))
+  );
+
+  state.lastEvent = "buy";
+  state.logs = addLog(
+    state.logs,
+    `✅ ${toP.name} đã CHẤP NHẬN giao dịch với ${fromP.name}!`,
+    "good"
+  );
+  return state;
+}
+
+export function declineTradeOffer(
+  prev: GameState,
+  tradeId: string,
+  actorId: string
+): GameState {
+  const state = cloneState(prev);
+  const idx = (state.trades || []).findIndex((t) => t.id === tradeId);
+  if (idx === -1) return prev;
+
+  const trade = state.trades[idx];
+  if (trade.toPlayerId !== actorId && trade.fromPlayerId !== actorId) return prev;
+
+  const fromP = state.players.find((p) => p.id === trade.fromPlayerId);
+  const toP = state.players.find((p) => p.id === trade.toPlayerId);
+  state.trades.splice(idx, 1);
+
+  if (actorId === trade.fromPlayerId) {
+    state.logs = addLog(state.logs, `❌ ${fromP?.name} đã hủy đề nghị giao dịch.`, "info");
+  } else {
+    state.logs = addLog(
+      state.logs,
+      `❌ ${toP?.name} từ chối giao dịch của ${fromP?.name}.`,
+      "bad"
+    );
+  }
+  return state;
+}
+
+// ==================== XÂY NHÀ / CẦM CỐ / KẾT THÚC LƯỢT ====================
 
 export function buildHouse(prev: GameState, tileId: number): GameState {
   const state = cloneState(prev);
@@ -436,6 +796,7 @@ export function buildHouse(prev: GameState, tileId: number): GameState {
 
   player.money -= tile.houseCost;
   prop.houses += 1;
+  state.lastEvent = "build";
   state.logs = addLog(
     state.logs,
     `🏗️ ${player.name} xây ${prop.houses === 5 ? "Khách sạn 🏨" : `Nhà cấp ${prop.houses}`} tại ${tile.name} (-${formatVNDFull(tile.houseCost)}).`,
@@ -463,6 +824,7 @@ export function sellHouse(prev: GameState, tileId: number): GameState {
   const refund = Math.floor(tile.houseCost * 0.5);
   player.money += refund;
   prop.houses -= 1;
+  state.lastEvent = "coin";
   state.logs = addLog(
     state.logs,
     `🔨 ${player.name} bán 1 nhà tại ${tile.name} thu về +${formatVNDFull(refund)}.`,
@@ -480,19 +842,30 @@ export function toggleMortgage(prev: GameState, tileId: number): GameState {
   const prop = state.properties[tileId];
 
   if (!tile?.price || !prop || prop.ownerId !== player.id) return prev;
-  if (prop.houses > 0) return prev; // Phải bán hết nhà trước khi cầm cố
+  if (prop.houses > 0) return prev;
+  if (groupHasAnyHouses(map, state.properties, tile.group)) return prev;
 
   if (!prop.mortgaged) {
     const gain = Math.floor(tile.price * 0.5);
     prop.mortgaged = true;
     player.money += gain;
-    state.logs = addLog(state.logs, `🔒 ${player.name} cầm cố ${tile.name} lấy +${formatVNDFull(gain)}.`, "info");
+    state.lastEvent = "coin";
+    state.logs = addLog(
+      state.logs,
+      `🔒 ${player.name} cầm cố ${tile.name} lấy +${formatVNDFull(gain)}.`,
+      "info"
+    );
   } else {
     const cost = Math.floor(tile.price * 0.55);
     if (player.money < cost) return prev;
     prop.mortgaged = false;
     player.money -= cost;
-    state.logs = addLog(state.logs, `🔓 ${player.name} chuộc lại ${tile.name} với giá -${formatVNDFull(cost)}.`, "good");
+    state.lastEvent = "buy";
+    state.logs = addLog(
+      state.logs,
+      `🔓 ${player.name} chuộc lại ${tile.name} với giá -${formatVNDFull(cost)}.`,
+      "good"
+    );
   }
   return state;
 }
@@ -502,19 +875,22 @@ export function endTurn(prev: GameState): GameState {
   const state = cloneState(prev);
   const current = state.players[state.currentPlayerIndex];
 
-  if (current.money < 0) return prev; // Đang âm tiền: phải bán nhà/cầm cố hoặc phá sản
+  if (current.money < 0) return prev;
 
   state.activeCard = null;
+  state.lastEvent = null;
 
-  // Đổ đôi được tung tiếp
   if (state.rolledDouble && !current.inPrison) {
     state.rolledDouble = false;
     state.turnPhase = "roll";
-    state.logs = addLog(state.logs, `✨ ${current.name} đổ đôi nên được tung xúc xắc tiếp!`, "special");
+    state.logs = addLog(
+      state.logs,
+      `✨ ${current.name} đổ đôi nên được tung xúc xắc tiếp!`,
+      "special"
+    );
     return state;
   }
 
-  // Chuyển sang người chơi tiếp theo chưa phá sản
   let nextIdx = state.currentPlayerIndex;
   for (let i = 0; i < state.players.length; i++) {
     nextIdx = (nextIdx + 1) % state.players.length;
@@ -535,7 +911,6 @@ export function declareBankruptcy(prev: GameState): GameState {
   player.bankrupt = true;
   player.money = 0;
 
-  // Trả lại toàn bộ đất cho ngân hàng
   Object.keys(state.properties).forEach((k) => {
     const id = Number(k);
     if (state.properties[id].ownerId === player.id) {
@@ -543,17 +918,25 @@ export function declareBankruptcy(prev: GameState): GameState {
     }
   });
 
+  state.trades = (state.trades || []).filter(
+    (t) => t.fromPlayerId !== player.id && t.toPlayerId !== player.id
+  );
+  state.lastEvent = "bad";
   state.logs = addLog(state.logs, `💀 ${player.name} đã tuyên bố PHÁ SẢN!`, "bad");
 
   const alive = state.players.filter((p) => !p.bankrupt);
   if (alive.length === 1) {
     state.phase = "finished";
     state.winnerId = alive[0].id;
-    state.logs = addLog(state.logs, `🏆 CHÚC MỪNG ${alive[0].name} TRỞ THÀNH TỶ PHÚ!`, "special");
+    state.lastEvent = "win";
+    state.logs = addLog(
+      state.logs,
+      `🏆 CHÚC MỪNG ${alive[0].name} TRỞ THÀNH TỶ PHÚ!`,
+      "special"
+    );
     return state;
   }
 
-  // Chuyển lượt cho người tiếp theo
   let nextIdx = state.currentPlayerIndex;
   for (let i = 0; i < state.players.length; i++) {
     nextIdx = (nextIdx + 1) % state.players.length;
@@ -564,51 +947,112 @@ export function declareBankruptcy(prev: GameState): GameState {
   state.rolledDouble = false;
   state.turnPhase = "roll";
   state.activeCard = null;
+  state.auction = null;
   return state;
 }
-export function stepBotTurn(prev: GameState): GameState {
+
+// ==================== BOT AI ====================
+
+export function stepBotActions(prev: GameState): GameState {
   if (prev.phase !== "playing") return prev;
+  const map = getMap(prev.mapId);
+
+  // 1. Bot xử lý đề nghị giao dịch gửi tới mình
+  for (const trade of prev.trades || []) {
+    const target = prev.players.find(
+      (p) => p.id === trade.toPlayerId && p.isBot && !p.bankrupt
+    );
+    if (target) {
+      const offerValue =
+        trade.offerMoney +
+        trade.offerTileIds.reduce((s, id) => s + (map.tiles[id]?.price || 0), 0);
+      const requestValue =
+        trade.requestMoney +
+        trade.requestTileIds.reduce((s, id) => s + (map.tiles[id]?.price || 0), 0);
+
+      // Nếu đối phương đòi mảnh đất trong bộ màu Bot đã sở hữu trọn bộ, đòi giá cao hơn (1.8x)
+      const breaksBotMonopoly = trade.requestTileIds.some((id) =>
+        ownsFullGroup(map, prev.properties, target.id, map.tiles[id]?.group)
+      );
+      const requiredMultiplier = breaksBotMonopoly ? 1.8 : 1.05;
+
+      if (
+        offerValue >= requestValue * requiredMultiplier &&
+        target.money >= trade.requestMoney &&
+        (requestValue > 0 || offerValue > 0)
+      ) {
+        const accepted = acceptTradeOffer(prev, trade.id, target.id);
+        if (accepted !== prev) return accepted;
+      }
+      return declineTradeOffer(prev, trade.id, target.id);
+    }
+  }
+
+  // 2. Bot tham gia Đấu giá
+  if (prev.turnPhase === "auction" && prev.auction) {
+    const tile = map.tiles[prev.auction.tileId];
+    const basePrice = tile.price || 10_000_000;
+
+    for (const p of prev.players) {
+      if (!p.isBot || p.bankrupt) continue;
+      if (prev.auction.passedPlayerIds.includes(p.id)) continue;
+      if (prev.auction.highestBidderId === p.id) continue;
+
+      // Nếu mua mảnh này giúp Bot đủ bộ màu thì sẵn sàng trả tới 135% giá gốc
+      let completesGroup = false;
+      if (tile.group) {
+        const groupTiles = map.tiles.filter((t) => t.group === tile.group);
+        const ownedInGroup = groupTiles.filter(
+          (t) => prev.properties[t.id]?.ownerId === p.id
+        ).length;
+        completesGroup = ownedInGroup === groupTiles.length - 1;
+      }
+
+      const maxWilling = Math.floor(basePrice * (completesGroup ? 1.35 : 1.15));
+      const step = prev.auction.currentBid === 0 ? 1_000_000 : 2_000_000;
+
+      if (
+        prev.auction.currentBid + step <= maxWilling &&
+        p.money >= prev.auction.currentBid + step + 8_000_000
+      ) {
+        return placeAuctionBid(prev, p.id, step);
+      }
+      return passAuction(prev, p.id);
+    }
+    return prev;
+  }
+
+  // 3. Lượt đi thông thường của Bot
   const player = prev.players[prev.currentPlayerIndex];
   if (!player || !player.isBot || player.bankrupt) return prev;
 
-  // 1. Đóng thẻ Cơ Hội / Khí Vận nếu đang mở
-  if (prev.activeCard) {
-    return { ...prev, activeCard: null };
-  }
+  if (prev.activeCard) return { ...prev, activeCard: null };
 
-  // 2. Pha tung xúc xắc
   if (prev.turnPhase === "roll") {
-    if (player.inPrison && player.money >= 25_000_000) {
-      return payJailFine(prev);
-    }
+    if (player.inPrison && player.money >= 25_000_000) return payJailFine(prev);
     return rollDiceAndMove(prev);
   }
 
-  // 3. Pha mua đất / bỏ qua
   if (prev.turnPhase === "action") {
-    const map = getMap(prev.mapId);
     const tile = map.tiles[player.position];
-    if (tile.price && player.money >= tile.price + 10_000_000) {
+    if (tile.price && player.money >= tile.price + 8_000_000) {
       return buyCurrentTile(prev);
     }
     return skipBuying(prev);
   }
 
-  // 4. Pha kết thúc lượt (xử lý âm tiền hoặc xây nhà nếu dư dả)
   if (prev.turnPhase === "end") {
     const ownedIds = Object.keys(prev.properties)
       .map(Number)
       .filter((id) => prev.properties[id].ownerId === player.id);
 
     if (player.money < 0) {
-      // Bán nhà trước
       for (const id of ownedIds) {
         if (prev.properties[id].houses > 0) {
           const next = sellHouse(prev, id);
           if (next !== prev) return next;
         }
       }
-      // Cầm cố đất
       if (prev.rules.mortgage) {
         for (const id of ownedIds) {
           if (!prev.properties[id].mortgaged && prev.properties[id].houses === 0) {
@@ -620,8 +1064,7 @@ export function stepBotTurn(prev: GameState): GameState {
       return declareBankruptcy(prev);
     }
 
-    // Dư tiền (> 50 Triệu) thì thử xây 1 căn nhà
-    if (player.money > 50_000_000) {
+    if (player.money > 45_000_000) {
       for (const id of ownedIds) {
         const next = buildHouse(prev, id);
         if (next !== prev) return next;

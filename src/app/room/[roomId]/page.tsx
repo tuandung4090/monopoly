@@ -1,40 +1,54 @@
 "use client";
 
-import React, { Suspense, useEffect, useState } from "react";
+import React, { Suspense, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { onValue, push, ref, set, update } from "firebase/database";
+import { onValue, push, ref, remove, set, update } from "firebase/database";
 import { db } from "@/lib/firebase";
+import { sound } from "@/lib/sound";
 import Board from "@/components/Board";
+import TradeModal from "@/components/TradeModal";
 import { MAPS } from "@/data/maps";
 import { GameRules, GameState, Tile } from "@/types/game";
 import { ChatMessage, LobbyPlayer, RoomData } from "@/types/room";
 import { formatVNDFull, formatVNDShort } from "@/lib/format";
 import {
   PLAYER_COLORS,
+  acceptTradeOffer,
   buildHouse,
   buyCurrentTile,
+  calculatePlayerNetWorth,
   createInitialGameState,
+  createTradeOffer,
   declareBankruptcy,
+  declineTradeOffer,
   endTurn,
+  groupHasAnyHouses,
   ownsFullGroup,
+  passAuction,
   payJailFine,
+  placeAuctionBid,
   rollDiceAndMove,
   sellHouse,
   skipBuying,
-  stepBotTurn,
+  stepBotActions,
   toggleMortgage,
 } from "@/engine/gameEngine";
 import {
+  ArrowLeftRight,
   Bot,
   Check,
   Copy,
   Home,
-  Map,
+  LogOut,
   Play,
+  RotateCcw,
   Send,
   Settings,
   Skull,
+  Trash2,
   Users,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 
 function normalizeGameState(raw?: GameState | null): GameState | null {
@@ -46,7 +60,24 @@ function normalizeGameState(raw?: GameState | null): GameState | null {
     dice: raw.dice || null,
     activeCard: raw.activeCard || null,
     winnerId: raw.winnerId || null,
+    lastEvent: raw.lastEvent || null,
+    auction: raw.auction
+      ? {
+          ...raw.auction,
+          highestBidderId: raw.auction.highestBidderId || null,
+          passedPlayerIds: raw.auction.passedPlayerIds || [],
+        }
+      : null,
+    trades: (raw.trades || []).map((t) => ({
+      ...t,
+      offerTileIds: t.offerTileIds || [],
+      requestTileIds: t.requestTileIds || [],
+    })),
   };
+}
+
+function sanitizeForFirebase<T>(data: T): T {
+  return JSON.parse(JSON.stringify(data)) as T;
 }
 
 function RoomContent() {
@@ -63,6 +94,11 @@ function RoomContent() {
   const [selectedTile, setSelectedTile] = useState<Tile | null>(null);
   const [copied, setCopied] = useState(false);
   const [chatInput, setChatInput] = useState("");
+  const [muted, setMuted] = useState(false);
+  const [showTradeModal, setShowTradeModal] = useState(false);
+
+  const lastLogIdRef = useRef<string | null>(null);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     let id = localStorage.getItem("ctp_player_id");
@@ -84,29 +120,50 @@ function RoomContent() {
         setRoom(null);
       } else {
         setNotFound(false);
-        setRoom(snap.val() as RoomData);
+        const val = snap.val() as RoomData;
+        setRoom(val);
+
+        // Phát âm thanh khi có sự kiện mới trên bàn cờ
+        const gs = normalizeGameState(val.gameState);
+        const newestLogId = gs?.logs?.[0]?.id || null;
+        if (newestLogId && newestLogId !== lastLogIdRef.current) {
+          if (lastLogIdRef.current !== null && gs?.lastEvent) {
+            sound.play(gs.lastEvent);
+          }
+          lastLogIdRef.current = newestLogId;
+        }
       }
     });
     return () => unsub();
   }, [roomId]);
 
+  // Tự động cuộn khung chat khi có tin nhắn mới
+  const chatCount = Object.keys(room?.chat || {}).length;
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [chatCount]);
+
+  // Chủ phòng tự chạy Bot (lượt đi, đấu giá, phản hồi giao dịch)
   useEffect(() => {
     if (!room || !myId) return;
     if (room.hostId !== myId) return;
     const gs = normalizeGameState(room.gameState);
     if (!gs || gs.phase !== "playing") return;
-    const activePlayer = gs.players[gs.currentPlayerIndex];
-    if (!activePlayer?.isBot) return;
 
     const timer = setTimeout(() => {
-      const next = stepBotTurn(gs);
+      const next = stepBotActions(gs);
       if (next !== gs) {
-        set(ref(db, `rooms/${roomId}/gameState`), next);
+        set(ref(db, `rooms/${roomId}/gameState`), sanitizeForFirebase(next));
       }
-    }, 900);
+    }, 850);
 
     return () => clearTimeout(timer);
   }, [room, myId, roomId]);
+
+  const toggleSound = () => {
+    sound.muted = !muted;
+    setMuted(!muted);
+  };
 
   if (notFound) {
     return (
@@ -144,13 +201,23 @@ function RoomContent() {
       ? gameState.players[gameState.currentPlayerIndex]
       : null;
   const isMyTurn = Boolean(currentPlayer && currentPlayer.id === myId);
+  const amIAlive = Boolean(
+    gameState?.players.find((p) => p.id === myId && !p.bankrupt)
+  );
 
   const chatList: ChatMessage[] = Object.values(room.chat || {}).sort(
     (a, b) => a.createdAt - b.createdAt
   );
 
   const pushGameState = async (next: GameState) => {
-    await set(ref(db, `rooms/${roomId}/gameState`), next);
+    await set(ref(db, `rooms/${roomId}/gameState`), sanitizeForFirebase(next));
+  };
+
+  const handleResetToLobby = async () => {
+    if (!isHost) return;
+    setSelectedTile(null);
+    setShowTradeModal(false);
+    await set(ref(db, `rooms/${roomId}/gameState`), null);
   };
 
   const handleJoinLobby = async () => {
@@ -166,6 +233,7 @@ function RoomContent() {
       name: myName.trim() || "Người chơi",
       color: chosenColor,
       joinedAt: Date.now(),
+      isBot: false,
     });
   };
 
@@ -183,7 +251,8 @@ function RoomContent() {
     if (!isHost || gameState || lobbyList.length >= room.rules.maxPlayers) return;
     const usedColors = lobbyList.map((p) => p.color);
     const botColor =
-      PLAYER_COLORS.find((c) => !usedColors.includes(c)) || PLAYER_COLORS[1];
+      PLAYER_COLORS.find((c) => !usedColors.includes(c)) ||
+      PLAYER_COLORS[lobbyList.length % PLAYER_COLORS.length];
     const botNum = lobbyList.filter((p) => p.isBot).length + 1;
     const botId = `bot_${Date.now().toString(36)}`;
 
@@ -194,6 +263,11 @@ function RoomContent() {
       joinedAt: Date.now(),
       isBot: true,
     });
+  };
+
+  const handleRemoveBot = async (botId: string) => {
+    if (!isHost || gameState) return;
+    await remove(ref(db, `rooms/${roomId}/lobbyPlayers/${botId}`));
   };
 
   const handleStartGame = async () => {
@@ -241,27 +315,62 @@ function RoomContent() {
   return (
     <main className="min-h-screen bg-[#0d0a17] text-gray-100 p-3 sm:p-5">
       <div className="mx-auto grid max-w-[1480px] grid-cols-1 gap-4 lg:grid-cols-[280px_1fr_320px] items-start">
-        {/* CỘT TRÁI: Mã phòng, Mời bạn, Nhật ký & Chat */}
+        {/* CỘT TRÁI: Mã phòng, Âm thanh, Mời bạn & Chat */}
         <aside className="rounded-2xl border border-white/10 bg-[#161224] p-4 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <div>
               <h1 className="text-lg font-extrabold text-white">
                 PHÒNG <span className="text-purple-400">{roomId}</span>
               </h1>
               <p className="text-[11px] text-gray-400">
                 {gameState
-                  ? "Đang thi đấu Online"
+                  ? gameState.phase === "finished"
+                    ? "Ván đấu đã kết thúc"
+                    : "Đang thi đấu Online"
                   : `Sảnh chờ (${lobbyList.length}/${room.rules.maxPlayers})`}
               </p>
             </div>
-            <button
-              onClick={handleCopyInvite}
-              className="flex items-center gap-1 rounded-lg bg-purple-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-purple-500"
-            >
-              {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              {copied ? "Đã chép" : "Link"}
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={() => router.push("/")}
+                title="Rời phòng về trang chủ"
+                className="rounded-lg bg-white/10 p-1.5 text-gray-300 hover:bg-white/20"
+              >
+                <LogOut className="h-4 w-4" />
+              </button>
+              <button
+                onClick={toggleSound}
+                title={muted ? "Bật âm thanh" : "Tắt âm thanh"}
+                className="rounded-lg bg-white/10 p-1.5 text-gray-200 hover:bg-white/20"
+              >
+                {muted ? (
+                  <VolumeX className="h-4 w-4 text-rose-400" />
+                ) : (
+                  <Volume2 className="h-4 w-4 text-emerald-400" />
+                )}
+              </button>
+              <button
+                onClick={handleCopyInvite}
+                className="flex items-center gap-1 rounded-lg bg-purple-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-purple-500"
+              >
+                {copied ? (
+                  <Check className="h-3.5 w-3.5" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )}
+                {copied ? "Đã chép" : "Link"}
+              </button>
+            </div>
           </div>
+
+          {gameState && isHost && (
+            <button
+              onClick={handleResetToLobby}
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 py-2 text-xs font-semibold text-gray-300 hover:bg-white/15 transition"
+            >
+              <RotateCcw className="h-3.5 w-3.5" /> Về sảnh chờ / Đổi luật
+            </button>
+          )}
 
           {!gameState && !isJoinedLobby && (
             <div className="rounded-xl border border-purple-500/40 bg-[#1e1933] p-3 space-y-2.5">
@@ -270,6 +379,7 @@ function RoomContent() {
                 value={myName}
                 onChange={(e) => setMyName(e.target.value)}
                 placeholder="Tên của bạn..."
+                maxLength={20}
                 className="w-full rounded-lg border border-white/10 bg-[#141024] px-2.5 py-1.5 text-xs text-white"
               />
               <div className="flex gap-1.5">
@@ -279,16 +389,21 @@ function RoomContent() {
                     onClick={() => setMyColor(c)}
                     style={{ backgroundColor: c }}
                     className={`h-6 w-6 rounded-full border-2 ${
-                      myColor === c ? "border-white scale-110" : "border-transparent opacity-70"
+                      myColor === c
+                        ? "border-white scale-110"
+                        : "border-transparent opacity-70"
                     }`}
                   />
                 ))}
               </div>
               <button
                 onClick={handleJoinLobby}
-                className="w-full rounded-lg bg-emerald-600 py-2 text-xs font-bold text-white hover:bg-emerald-500"
+                disabled={lobbyList.length >= room.rules.maxPlayers}
+                className="w-full rounded-lg bg-emerald-600 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-40"
               >
-                Vào ghế chơi
+                {lobbyList.length >= room.rules.maxPlayers
+                  ? "Phòng đã đầy"
+                  : "Vào ghế chơi"}
               </button>
             </div>
           )}
@@ -317,7 +432,7 @@ function RoomContent() {
           {!gameState && (
             <div className="space-y-2 border-t border-white/10 pt-3">
               <div className="flex items-center gap-1.5 text-xs font-bold text-purple-300">
-                 Bản đồ {!isHost && "(Chỉ chủ phòng đổi)"}
+                Bản đồ {!isHost && "(Chỉ chủ phòng đổi)"}
               </div>
               {MAPS.map((m) => (
                 <button
@@ -341,38 +456,18 @@ function RoomContent() {
             </div>
           )}
 
-          {gameState && (
-            <div className="space-y-1.5 border-t border-white/10 pt-3">
-              <div className="text-xs font-bold uppercase text-purple-300">Nhật ký</div>
-              <div className="max-h-[240px] space-y-1 overflow-y-auto pr-1 text-[11px]">
-                {gameState.logs.map((log) => (
-                  <div
-                    key={log.id}
-                    className={`rounded-lg px-2 py-1 ${
-                      log.tone === "good"
-                        ? "bg-emerald-950/50 text-emerald-200"
-                        : log.tone === "bad"
-                        ? "bg-rose-950/50 text-rose-200"
-                        : log.tone === "special"
-                        ? "bg-purple-950/70 text-purple-200 font-semibold"
-                        : "bg-[#1e1933] text-gray-300"
-                    }`}
-                  >
-                    {log.text}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
+          {/* Khung Chat Realtime */}
           <div className="space-y-2 border-t border-white/10 pt-3">
             <div className="text-xs font-bold uppercase text-purple-300">Chat phòng</div>
-            <div className="max-h-[180px] space-y-1.5 overflow-y-auto pr-1 text-xs">
+            <div className="max-h-[260px] space-y-1.5 overflow-y-auto pr-1 text-xs">
               {chatList.length === 0 ? (
                 <p className="text-[11px] text-gray-500">Chưa có tin nhắn nào...</p>
               ) : (
                 chatList.map((msg) => (
-                  <div key={msg.id} className="rounded-lg bg-[#1e1933] px-2.5 py-1.5">
+                  <div
+                    key={msg.id}
+                    className="rounded-lg bg-[#1e1933] px-2.5 py-1.5 break-words"
+                  >
                     <span className="font-bold" style={{ color: msg.senderColor }}>
                       {msg.senderName}:{" "}
                     </span>
@@ -380,6 +475,7 @@ function RoomContent() {
                   </div>
                 ))
               )}
+              <div ref={chatEndRef} />
             </div>
             <form onSubmit={handleSendChat} className="flex gap-1.5">
               <input
@@ -403,21 +499,51 @@ function RoomContent() {
           <Board
             map={currentMap}
             gameState={gameState}
+            myId={myId}
+            isHost={isHost}
             selectedTile={selectedTile}
             onSelectTile={setSelectedTile}
             canControl={isMyTurn}
-            onRoll={() => gameState && isMyTurn && pushGameState(rollDiceAndMove(gameState))}
-            onPayJail={() => gameState && isMyTurn && pushGameState(payJailFine(gameState))}
-            onBuy={() => gameState && isMyTurn && pushGameState(buyCurrentTile(gameState))}
-            onSkip={() => gameState && isMyTurn && pushGameState(skipBuying(gameState))}
-            onEndTurn={() => gameState && isMyTurn && pushGameState(endTurn(gameState))}
-            onCloseCard={() =>
-              gameState && isMyTurn && pushGameState({ ...gameState, activeCard: null })
+            onRoll={() =>
+              gameState && isMyTurn && pushGameState(rollDiceAndMove(gameState))
             }
+            onPayJail={() =>
+              gameState && isMyTurn && pushGameState(payJailFine(gameState))
+            }
+            onBuy={() =>
+              gameState && isMyTurn && pushGameState(buyCurrentTile(gameState))
+            }
+            onSkip={() =>
+              gameState && isMyTurn && pushGameState(skipBuying(gameState))
+            }
+            onEndTurn={() =>
+              gameState && isMyTurn && pushGameState(endTurn(gameState))
+            }
+            onCloseCard={() =>
+              gameState &&
+              isMyTurn &&
+              pushGameState({ ...gameState, activeCard: null })
+            }
+            onBid={(inc) =>
+              gameState && pushGameState(placeAuctionBid(gameState, myId, inc))
+            }
+            onPassAuction={() =>
+              gameState && pushGameState(passAuction(gameState, myId))
+            }
+            onBuildHouse={(tid) =>
+              gameState && isMyTurn && pushGameState(buildHouse(gameState, tid))
+            }
+            onSellHouse={(tid) =>
+              gameState && isMyTurn && pushGameState(sellHouse(gameState, tid))
+            }
+            onToggleMortgage={(tid) =>
+              gameState && isMyTurn && pushGameState(toggleMortgage(gameState, tid))
+            }
+            onResetToLobby={handleResetToLobby}
           />
         </section>
 
-        {/* CỘT PHẢI: Người chơi, Luật chơi & Tài sản */}
+        {/* CỘT PHẢI: Người chơi, Giao dịch (Trades), Luật chơi & Tài sản */}
         <aside className="rounded-2xl border border-white/10 bg-[#161224] p-4 space-y-4">
           {!gameState ? (
             <>
@@ -436,18 +562,33 @@ function RoomContent() {
                         className="h-3.5 w-3.5 rounded-full"
                         style={{ backgroundColor: p.color }}
                       />
-                      <span className="font-bold text-white">{p.name}</span>
+                      <span className="font-bold text-white">
+                        {p.name} {p.id === myId ? "(Bạn)" : ""}
+                      </span>
                     </div>
-                    {p.id === room.hostId && (
-                      <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
-                        Chủ phòng
-                      </span>
-                    )}
-                    {p.isBot && (
-                      <span className="rounded bg-purple-500/25 px-1.5 py-0.5 text-[10px] font-bold text-purple-200">
-                        BOT
-                      </span>
-                    )}
+                    <div className="flex items-center gap-1.5">
+                      {p.id === room.hostId && (
+                        <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                          Chủ phòng
+                        </span>
+                      )}
+                      {p.isBot && (
+                        <>
+                          <span className="rounded bg-purple-500/25 px-1.5 py-0.5 text-[10px] font-bold text-purple-200">
+                            BOT
+                          </span>
+                          {isHost && (
+                            <button
+                              onClick={() => handleRemoveBot(p.id)}
+                              title="Xóa Bot"
+                              className="rounded p-1 text-gray-400 hover:bg-rose-500/20 hover:text-rose-300"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -458,11 +599,33 @@ function RoomContent() {
                 </div>
 
                 <div className="flex items-center justify-between">
+                  <span className="text-gray-300">Số người tối đa</span>
+                  <select
+                    disabled={!isHost}
+                    value={room.rules.maxPlayers}
+                    onChange={(e) =>
+                      handleUpdateRules({
+                        maxPlayers: Math.max(lobbyList.length, Number(e.target.value)),
+                      })
+                    }
+                    className="rounded-lg border border-white/15 bg-[#221c3a] px-2 py-1 text-white font-semibold"
+                  >
+                    {[2, 3, 4, 5, 6].map((n) => (
+                      <option key={n} value={n}>
+                        {n} người
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-center justify-between">
                   <span className="text-gray-300">Tiền khởi điểm</span>
                   <select
                     disabled={!isHost}
                     value={room.rules.startingCash}
-                    onChange={(e) => handleUpdateRules({ startingCash: Number(e.target.value) })}
+                    onChange={(e) =>
+                      handleUpdateRules({ startingCash: Number(e.target.value) })
+                    }
                     className="rounded-lg border border-white/15 bg-[#221c3a] px-2 py-1 text-amber-300 font-semibold"
                   >
                     {[50, 100, 150, 200, 250, 300].map((tr) => (
@@ -476,6 +639,7 @@ function RoomContent() {
                 {[
                   { key: "x2FullSet", label: "x2 tiền thuê khi đủ bộ màu" },
                   { key: "vacationCash", label: "Hũ tiền Nghỉ dưỡng" },
+                  { key: "auction", label: "Đấu giá khi bỏ qua đất" },
                   { key: "noRentInPrison", label: "Ở tù không thu tiền thuê" },
                   { key: "mortgage", label: "Cho phép cầm cố đất (50%)" },
                   { key: "evenBuild", label: "Xây nhà đồng đều" },
@@ -505,11 +669,20 @@ function RoomContent() {
             </>
           ) : (
             <>
+              {/* Danh sách người chơi */}
               <div className="space-y-2">
-                <div className="text-xs font-bold uppercase text-purple-300">Người chơi</div>
+                <div className="text-xs font-bold uppercase text-purple-300">
+                  Người chơi
+                </div>
                 {gameState.players.map((p, idx) => {
                   const isTurn =
-                    idx === gameState.currentPlayerIndex && gameState.phase === "playing";
+                    idx === gameState.currentPlayerIndex &&
+                    gameState.phase === "playing";
+                  const netWorth = calculatePlayerNetWorth(
+                    currentMap,
+                    gameState,
+                    p.id
+                  );
                   return (
                     <div
                       key={p.id}
@@ -523,39 +696,147 @@ function RoomContent() {
                     >
                       <div className="flex items-center gap-2">
                         <span
-                          className="h-4 w-4 rounded-full border border-white"
+                          className="h-4 w-4 shrink-0 rounded-full border border-white"
                           style={{ backgroundColor: p.color }}
                         />
                         <div>
                           <div className="text-xs font-bold text-white">
-                            {p.name} {p.id === myId ? "(Bạn)" : ""} {p.inPrison ? "⛓️" : ""}
+                            {p.name} {p.id === myId ? "(Bạn)" : ""}{" "}
+                            {p.inPrison ? "⛓️" : ""}
                           </div>
                           <div className="text-[10px] text-gray-400">
-                            {currentMap.tiles[p.position].name}
+                            {currentMap.tiles[p.position]?.name}
                           </div>
                         </div>
                       </div>
-                      <div
-                        className={`text-xs font-extrabold ${
-                          p.money < 0 ? "text-rose-400" : "text-amber-300"
-                        }`}
-                      >
-                        {formatVNDShort(p.money)}
+                      <div className="text-right">
+                        <div
+                          className={`text-xs font-extrabold ${
+                            p.money < 0 ? "text-rose-400" : "text-amber-300"
+                          }`}
+                        >
+                          {formatVNDShort(p.money)}
+                        </div>
+                        {!p.bankrupt && (
+                          <div className="text-[10px] text-gray-400">
+                            TS: {formatVNDShort(netWorth)}
+                          </div>
+                        )}
                       </div>
                     </div>
                   );
                 })}
               </div>
 
+              {/* Khu vực GIAO DỊCH (Trades) giống Richup.io */}
+              <div className="space-y-2 border-t border-white/10 pt-3">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-xs font-bold text-purple-300">
+                    <ArrowLeftRight className="h-3.5 w-3.5" /> Giao dịch (
+                    {gameState.trades.length})
+                  </span>
+                  {amIAlive && gameState.phase === "playing" && (
+                    <button
+                      onClick={() => setShowTradeModal(true)}
+                      className="rounded-lg bg-purple-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-purple-500"
+                    >
+                      + Tạo
+                    </button>
+                  )}
+                </div>
+
+                {gameState.trades.length === 0 ? (
+                  <p className="text-[11px] text-gray-500">
+                    Chưa có đề nghị giao dịch nào.
+                  </p>
+                ) : (
+                  <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
+                    {gameState.trades.map((tr) => {
+                      const fromP = gameState.players.find(
+                        (p) => p.id === tr.fromPlayerId
+                      );
+                      const toP = gameState.players.find(
+                        (p) => p.id === tr.toPlayerId
+                      );
+                      return (
+                        <div
+                          key={tr.id}
+                          className="rounded-xl border border-purple-400/30 bg-[#1e1933] p-2.5 text-[11px] space-y-1.5"
+                        >
+                          <div className="font-bold text-white">
+                            {fromP?.name} ⇄ {toP?.name}
+                          </div>
+                          <div className="text-emerald-300">
+                            Đưa: {formatVNDShort(tr.offerMoney)}{" "}
+                            {tr.offerTileIds.length > 0 &&
+                              `+ ${tr.offerTileIds
+                                .map((id) => currentMap.tiles[id]?.name)
+                                .join(", ")}`}
+                          </div>
+                          <div className="text-amber-300">
+                            Nhận: {formatVNDShort(tr.requestMoney)}{" "}
+                            {tr.requestTileIds.length > 0 &&
+                              `+ ${tr.requestTileIds
+                                .map((id) => currentMap.tiles[id]?.name)
+                                .join(", ")}`}
+                          </div>
+
+                          {tr.toPlayerId === myId && (
+                            <div className="flex gap-1.5 pt-1">
+                              <button
+                                onClick={() =>
+                                  pushGameState(
+                                    acceptTradeOffer(gameState, tr.id, myId)
+                                  )
+                                }
+                                className="flex-1 rounded-lg bg-emerald-600 py-1 font-bold text-white hover:bg-emerald-500"
+                              >
+                                Chấp nhận
+                              </button>
+                              <button
+                                onClick={() =>
+                                  pushGameState(
+                                    declineTradeOffer(gameState, tr.id, myId)
+                                  )
+                                }
+                                className="flex-1 rounded-lg bg-rose-700 py-1 font-bold text-white hover:bg-rose-600"
+                              >
+                                Từ chối
+                              </button>
+                            </div>
+                          )}
+                          {tr.fromPlayerId === myId && (
+                            <button
+                              onClick={() =>
+                                pushGameState(
+                                  declineTradeOffer(gameState, tr.id, myId)
+                                )
+                              }
+                              className="w-full rounded-lg bg-white/10 py-1 font-semibold text-gray-300 hover:bg-white/20"
+                            >
+                              Hủy đề nghị
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Tài sản của bạn */}
               <div className="space-y-2 border-t border-white/10 pt-3">
                 <div className="flex items-center gap-1.5 text-xs font-bold text-purple-300">
-                  <Home className="h-3.5 w-3.5" /> Tài sản của bạn ({myOwnedTiles.length})
+                  <Home className="h-3.5 w-3.5" /> Tài sản của bạn (
+                  {myOwnedTiles.length})
                 </div>
 
                 {myOwnedTiles.length === 0 ? (
-                  <p className="text-xs text-gray-500">Bạn chưa sở hữu ô đất nào.</p>
+                  <p className="text-xs text-gray-500">
+                    Bạn chưa sở hữu ô đất nào.
+                  </p>
                 ) : (
-                  <div className="max-h-[260px] space-y-2 overflow-y-auto pr-1">
+                  <div className="max-h-[210px] space-y-2 overflow-y-auto pr-1">
                     {myOwnedTiles.map((t) => {
                       const prop = gameState.properties[t.id];
                       const fullSet = ownsFullGroup(
@@ -564,13 +845,21 @@ function RoomContent() {
                         myId,
                         t.group
                       );
+                      const hasGroupHouses = groupHasAnyHouses(
+                        currentMap,
+                        gameState.properties,
+                        t.group
+                      );
                       return (
                         <div
                           key={t.id}
                           className="rounded-xl border border-white/10 bg-[#1e1933] p-2 text-xs space-y-1.5"
                         >
                           <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-1.5 font-bold text-white">
+                            <button
+                              onClick={() => setSelectedTile(t)}
+                              className="flex items-center gap-1.5 font-bold text-white hover:text-purple-300"
+                            >
                               {t.color && (
                                 <span
                                   className="h-3 w-3 rounded-sm"
@@ -578,7 +867,7 @@ function RoomContent() {
                                 />
                               )}
                               <span>{t.name}</span>
-                            </div>
+                            </button>
                             <span className="text-[10px] text-emerald-300">
                               {prop.mortgaged
                                 ? "🔒 Cầm cố"
@@ -597,7 +886,9 @@ function RoomContent() {
                                 !prop.mortgaged &&
                                 prop.houses < 5 && (
                                   <button
-                                    onClick={() => pushGameState(buildHouse(gameState, t.id))}
+                                    onClick={() =>
+                                      pushGameState(buildHouse(gameState, t.id))
+                                    }
                                     className="rounded bg-emerald-600/80 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-emerald-500"
                                   >
                                     + Xây ({formatVNDShort(t.houseCost)})
@@ -605,20 +896,28 @@ function RoomContent() {
                                 )}
                               {t.type === "property" && prop.houses > 0 && (
                                 <button
-                                  onClick={() => pushGameState(sellHouse(gameState, t.id))}
+                                  onClick={() =>
+                                    pushGameState(sellHouse(gameState, t.id))
+                                  }
                                   className="rounded bg-amber-600/80 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-amber-500"
                                 >
                                   - Bán nhà
                                 </button>
                               )}
-                              {gameState.rules.mortgage && prop.houses === 0 && (
-                                <button
-                                  onClick={() => pushGameState(toggleMortgage(gameState, t.id))}
-                                  className="rounded bg-slate-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-slate-500"
-                                >
-                                  {prop.mortgaged ? "Chuộc đất" : "Cầm cố"}
-                                </button>
-                              )}
+                              {gameState.rules.mortgage &&
+                                prop.houses === 0 &&
+                                !hasGroupHouses && (
+                                  <button
+                                    onClick={() =>
+                                      pushGameState(
+                                        toggleMortgage(gameState, t.id)
+                                      )
+                                    }
+                                    className="rounded bg-slate-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-slate-500"
+                                  >
+                                    {prop.mortgaged ? "Chuộc đất" : "Cầm cố"}
+                                  </button>
+                                )}
                             </div>
                           )}
                         </div>
@@ -640,6 +939,29 @@ function RoomContent() {
           )}
         </aside>
       </div>
+
+      {/* Modal Tạo Giao Dịch */}
+      {showTradeModal && gameState && (
+        <TradeModal
+          map={currentMap}
+          gameState={gameState}
+          myId={myId}
+          onClose={() => setShowTradeModal(false)}
+          onSubmit={(toId, offerMoney, reqMoney, offerTiles, reqTiles) => {
+            pushGameState(
+              createTradeOffer(
+                gameState,
+                myId,
+                toId,
+                offerMoney,
+                reqMoney,
+                offerTiles,
+                reqTiles
+              )
+            );
+          }}
+        />
+      )}
     </main>
   );
 }
