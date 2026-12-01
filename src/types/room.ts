@@ -20,6 +20,7 @@ export interface RoomData {
   id: string;
   hostId: string;
   mapId: string;
+  isPrivate?: boolean;
   rules: GameRules;
   lobbyPlayers?: Record<string, LobbyPlayer>;
   gameState?: GameState | null;

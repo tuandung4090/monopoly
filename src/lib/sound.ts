@@ -2,6 +2,7 @@ import { SoundEventName } from "@/types/game";
 
 class SoundManager {
   private ctx: AudioContext | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
   public muted = false;
 
   private getCtx(): AudioContext | null {
@@ -10,7 +11,8 @@ class SoundManager {
       if (!this.ctx) {
         const AudioCtx =
           window.AudioContext ||
-          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+          (window as unknown as { webkitAudioContext?: typeof AudioContext })
+            .webkitAudioContext;
         if (AudioCtx) this.ctx = new AudioCtx();
       }
       if (this.ctx && this.ctx.state === "suspended") {
@@ -19,6 +21,65 @@ class SoundManager {
       return this.ctx;
     } catch {
       return null;
+    }
+  }
+
+  private getNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.noiseBuffer && this.noiseBuffer.sampleRate === ctx.sampleRate) {
+      return this.noiseBuffer;
+    }
+    const bufferSize = Math.floor(ctx.sampleRate * 0.2);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    this.noiseBuffer = buffer;
+    return buffer;
+  }
+
+  // Tiếng va chạm xúc xắc nhựa trên mặt bàn gỗ (kết hợp xung nhiễu lọc dải + âm gõ)
+  private diceClack(delay: number, intensity = 1, pitchShift = 1) {
+    const ctx = this.getCtx();
+    if (!ctx) return;
+    try {
+      const t = ctx.currentTime + delay;
+
+      // 1. Tiếng lách cách vỏ nhựa (Filtered White Noise)
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.getNoiseBuffer(ctx);
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.setValueAtTime((1800 + Math.random() * 1100) * pitchShift, t);
+      filter.Q.setValueAtTime(3.2, t);
+
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.22 * intensity, t);
+      nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.038);
+
+      noise.connect(filter);
+      filter.connect(nGain);
+      nGain.connect(ctx.destination);
+      noise.start(t);
+      noise.stop(t + 0.042);
+
+      // 2. Tiếng nảy trầm mặt bàn
+      const osc = ctx.createOscillator();
+      const oGain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime((320 + Math.random() * 180) * pitchShift, t);
+      osc.frequency.exponentialRampToValueAtTime(95, t + 0.045);
+
+      oGain.gain.setValueAtTime(0.14 * intensity, t);
+      oGain.gain.exponentialRampToValueAtTime(0.001, t + 0.048);
+
+      osc.connect(oGain);
+      oGain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.05);
+    } catch {
+      // Ignore autoplay restrictions
     }
   }
 
@@ -37,13 +98,36 @@ class SoundManager {
       osc.type = type;
       osc.frequency.setValueAtTime(freq, ctx.currentTime + delay);
       gain.gain.setValueAtTime(gainVal, ctx.currentTime + delay);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + delay + duration);
+      gain.gain.exponentialRampToValueAtTime(
+        0.001,
+        ctx.currentTime + delay + duration
+      );
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(ctx.currentTime + delay);
       osc.stop(ctx.currentTime + delay + duration);
     } catch {
-      // Bỏ qua nếu trình duyệt chặn tự phát âm thanh trước khi người dùng click
+      // Ignore autoplay restrictions
+    }
+  }
+
+  private playRealisticDiceRoll(isDouble = false) {
+    // Giai đoạn lắc nhanh (xúc xắc va vào nhau)
+    const shakeTimes = [0, 0.045, 0.095, 0.14, 0.195, 0.25, 0.31];
+    shakeTimes.forEach((t, i) => {
+      this.diceClack(t, 0.65 + (i % 2) * 0.25, 1.15);
+    });
+    // Giai đoạn rơi xuống bàn & nảy chậm dần
+    this.diceClack(0.38, 1.0, 0.92);
+    this.diceClack(0.46, 0.72, 0.98);
+    this.diceClack(0.53, 0.45, 1.05);
+    this.diceClack(0.58, 0.25, 1.12);
+
+    if (isDouble) {
+      // Âm thanh hào quang ĐÔI!
+      [587, 784, 988, 1175, 1568].forEach((f, idx) => {
+        this.beep(f, 0.18, "triangle", 0.52 + idx * 0.065, 0.13);
+      });
     }
   }
 
@@ -51,9 +135,10 @@ class SoundManager {
     if (this.muted) return;
     switch (name) {
       case "dice":
-        for (let i = 0; i < 6; i++) {
-          this.beep(200 + Math.random() * 280, 0.045, "triangle", i * 0.05, 0.14);
-        }
+        this.playRealisticDiceRoll(false);
+        break;
+      case "double":
+        this.playRealisticDiceRoll(true);
         break;
       case "buy":
         this.beep(523, 0.1, "sine", 0, 0.12);

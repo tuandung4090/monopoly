@@ -12,6 +12,7 @@ export type TileType =
 
 export type SoundEventName =
   | "dice"
+  | "double"
   | "buy"
   | "coin"
   | "bad"
@@ -32,6 +33,7 @@ export interface Tile {
   taxAmount?: number;
   taxPercent?: number;
   icon?: string;
+  image?: string;
 }
 
 export interface GameMap {
@@ -77,6 +79,7 @@ export interface Card {
   deck: "chance" | "treasure";
   title: string;
   description: string;
+  image?: string;
   effect:
     | { type: "money"; amount: number }
     | { type: "move_to"; tileId: number; passStartBonus?: boolean }
@@ -121,6 +124,7 @@ export interface GameState {
   doublesCount: number;
   rolledDouble: boolean;
   turnPhase: "roll" | "action" | "auction" | "end";
+  turnDeadline?: number | null;
   vacationPot: number;
   activeCard: Card | null;
   auction: AuctionState | null;

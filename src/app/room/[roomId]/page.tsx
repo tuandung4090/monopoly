@@ -5,12 +5,15 @@ import { useParams, useRouter } from "next/navigation";
 import { onValue, push, ref, remove, set, update } from "firebase/database";
 import { db } from "@/lib/firebase";
 import { sound } from "@/lib/sound";
+import { useVoiceChat } from "@/hooks/useVoiceChat";
 import Board from "@/components/Board";
 import TradeModal from "@/components/TradeModal";
+import LoadingScreen from "@/components/LoadingScreen";
+import PlayerAvatar from "@/components/PlayerAvatar";
 import { MAPS } from "@/data/maps";
 import { GameRules, GameState, Tile } from "@/types/game";
 import { ChatMessage, LobbyPlayer, RoomData } from "@/types/room";
-import { formatVNDFull, formatVNDShort } from "@/lib/format";
+import { formatVNDShort } from "@/lib/format";
 import {
   PLAYER_COLORS,
   acceptTradeOffer,
@@ -23,6 +26,7 @@ import {
   declineTradeOffer,
   endTurn,
   groupHasAnyHouses,
+  handleTurnTimeout,
   ownsFullGroup,
   passAuction,
   payJailFine,
@@ -35,11 +39,19 @@ import {
 } from "@/engine/gameEngine";
 import {
   ArrowLeftRight,
+  ArrowRight,
   Bot,
   Check,
+  Coins,
   Copy,
+  Crown,
   Home,
-  LogOut,
+  KeyRound,
+  Map as MapIcon,
+  Maximize2,
+  Mic,
+  MicOff,
+  Palette,
   Play,
   RotateCcw,
   Send,
@@ -61,6 +73,7 @@ function normalizeGameState(raw?: GameState | null): GameState | null {
     activeCard: raw.activeCard || null,
     winnerId: raw.winnerId || null,
     lastEvent: raw.lastEvent || null,
+    turnDeadline: raw.turnDeadline || null,
     auction: raw.auction
       ? {
           ...raw.auction,
@@ -86,8 +99,8 @@ function RoomContent() {
   const roomId = (params?.roomId || "").toUpperCase();
 
   const [myId, setMyId] = useState<string>("");
-  const [myName, setMyName] = useState<string>("");
-  const [myColor, setMyColor] = useState<string>(PLAYER_COLORS[0]);
+  const [myName, setMyName] = useState<string>("td");
+  const [myColor, setMyColor] = useState<string>(PLAYER_COLORS[3]);
   const [room, setRoom] = useState<RoomData | null>(null);
   const [notFound, setNotFound] = useState(false);
 
@@ -96,6 +109,14 @@ function RoomContent() {
   const [chatInput, setChatInput] = useState("");
   const [muted, setMuted] = useState(false);
   const [showTradeModal, setShowTradeModal] = useState(false);
+  const [expandedBoard, setExpandedBoard] = useState(false);
+  const [editingAppearance, setEditingAppearance] = useState(false);
+
+  // Micro đàm thoại WebRTC trực tiếp (mặc định tắt sẵn khi mới vào phòng)
+  const { micOn, micError, speakingMap, micPeers, toggleMic } = useVoiceChat(
+    roomId,
+    myId
+  );
 
   const lastLogIdRef = useRef<string | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
@@ -106,9 +127,12 @@ function RoomContent() {
       id = "u_" + Math.random().toString(36).slice(2, 10);
       localStorage.setItem("ctp_player_id", id);
     }
-    const savedName = localStorage.getItem("ctp_player_name") || "Người chơi";
+    const savedName = localStorage.getItem("ctp_player_name") || "td";
+    const savedColor =
+      localStorage.getItem("ctp_player_color") || PLAYER_COLORS[3];
     setMyId(id);
     setMyName(savedName);
+    setMyColor(savedColor);
   }, []);
 
   useEffect(() => {
@@ -123,7 +147,6 @@ function RoomContent() {
         const val = snap.val() as RoomData;
         setRoom(val);
 
-        // Phát âm thanh khi có sự kiện mới trên bàn cờ
         const gs = normalizeGameState(val.gameState);
         const newestLogId = gs?.logs?.[0]?.id || null;
         if (newestLogId && newestLogId !== lastLogIdRef.current) {
@@ -137,13 +160,12 @@ function RoomContent() {
     return () => unsub();
   }, [roomId]);
 
-  // Tự động cuộn khung chat khi có tin nhắn mới
   const chatCount = Object.keys(room?.chat || {}).length;
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [chatCount]);
 
-  // Chủ phòng tự chạy Bot (lượt đi, đấu giá, phản hồi giao dịch)
+  // Chủ phòng tự chạy Bot AI
   useEffect(() => {
     if (!room || !myId) return;
     if (room.hostId !== myId) return;
@@ -155,9 +177,28 @@ function RoomContent() {
       if (next !== gs) {
         set(ref(db, `rooms/${roomId}/gameState`), sanitizeForFirebase(next));
       }
-    }, 850);
+    }, 900);
 
     return () => clearTimeout(timer);
+  }, [room, myId, roomId]);
+
+  // Chủ phòng kiểm tra giới hạn 3 phút mỗi giây để tự động bỏ qua nếu người chơi treo máy
+  useEffect(() => {
+    if (!room || !myId) return;
+    if (room.hostId !== myId) return;
+    const gs = normalizeGameState(room.gameState);
+    if (!gs || gs.phase !== "playing" || !gs.turnDeadline) return;
+
+    const interval = setInterval(() => {
+      if (gs.turnDeadline && Date.now() >= gs.turnDeadline) {
+        const next = handleTurnTimeout(gs);
+        if (next !== gs) {
+          set(ref(db, `rooms/${roomId}/gameState`), sanitizeForFirebase(next));
+        }
+      }
+    }, 1000);
+
+    return () => clearInterval(interval);
   }, [room, myId, roomId]);
 
   const toggleSound = () => {
@@ -167,11 +208,16 @@ function RoomContent() {
 
   if (notFound) {
     return (
-      <main className="flex min-h-screen flex-col items-center justify-center bg-[#0d0a17] text-white space-y-4">
-        <p className="text-lg font-bold">Phòng {roomId} không tồn tại!</p>
+      <main className="flex min-h-screen flex-col items-center justify-center bg-[#120d1d] text-white space-y-4 px-4 text-center">
+        <div className="text-3xl font-black">
+          P35 <span className="text-lg text-[#9d8df1]">by td</span>
+        </div>
+        <p className="text-base font-semibold text-gray-300">
+          Không tìm thấy phòng <b className="text-purple-300">{roomId}</b> (phòng đã hết hạn hoặc bị xóa).
+        </p>
         <button
           onClick={() => router.push("/")}
-          className="rounded-xl bg-purple-600 px-5 py-2.5 text-sm font-bold hover:bg-purple-500"
+          className="rounded-2xl bg-[#7c4dff] px-6 py-3 text-sm font-bold hover:bg-[#8d62ff] transition"
         >
           Về trang chủ
         </button>
@@ -180,11 +226,7 @@ function RoomContent() {
   }
 
   if (!room || !myId) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-[#0d0a17] text-purple-300">
-        Đang tải phòng {roomId}...
-      </main>
-    );
+    return <LoadingScreen message="Loading game..." />;
   }
 
   const gameState = normalizeGameState(room.gameState);
@@ -220,26 +262,38 @@ function RoomContent() {
     await set(ref(db, `rooms/${roomId}/gameState`), null);
   };
 
-  const handleJoinLobby = async () => {
-    if (lobbyList.length >= room.rules.maxPlayers) return;
-    const usedColors = lobbyList.map((p) => p.color);
-    const chosenColor = usedColors.includes(myColor)
-      ? PLAYER_COLORS.find((c) => !usedColors.includes(c)) || myColor
+  const usedColorsByOthers = lobbyList
+    .filter((p) => p.id !== myId)
+    .map((p) => p.color);
+
+  const handleJoinOrSaveAppearance = async () => {
+    if (!isJoinedLobby && lobbyList.length >= room.rules.maxPlayers) return;
+    const chosenColor = usedColorsByOthers.includes(myColor)
+      ? PLAYER_COLORS.find((c) => !usedColorsByOthers.includes(c)) || myColor
       : myColor;
 
-    localStorage.setItem("ctp_player_name", myName.trim() || "Người chơi");
+    const cleanName = myName.trim() || "td";
+    localStorage.setItem("ctp_player_name", cleanName);
+    localStorage.setItem("ctp_player_color", chosenColor);
+
     await set(ref(db, `rooms/${roomId}/lobbyPlayers/${myId}`), {
       id: myId,
-      name: myName.trim() || "Người chơi",
+      name: cleanName,
       color: chosenColor,
-      joinedAt: Date.now(),
+      joinedAt: room.lobbyPlayers?.[myId]?.joinedAt || Date.now(),
       isBot: false,
     });
+    setEditingAppearance(false);
   };
 
   const handleUpdateRules = async (patch: Partial<GameRules>) => {
     if (!isHost || gameState) return;
     await update(ref(db, `rooms/${roomId}/rules`), patch);
+  };
+
+  const handleTogglePrivate = async () => {
+    if (!isHost || gameState) return;
+    await set(ref(db, `rooms/${roomId}/isPrivate`), !room.isPrivate);
   };
 
   const handleSelectMap = async (mapId: string) => {
@@ -248,7 +302,8 @@ function RoomContent() {
   };
 
   const handleAddBot = async () => {
-    if (!isHost || gameState || lobbyList.length >= room.rules.maxPlayers) return;
+    if (!isHost || gameState || lobbyList.length >= room.rules.maxPlayers)
+      return;
     const usedColors = lobbyList.map((p) => p.color);
     const botColor =
       PLAYER_COLORS.find((c) => !usedColors.includes(c)) ||
@@ -258,7 +313,7 @@ function RoomContent() {
 
     await set(ref(db, `rooms/${roomId}/lobbyPlayers/${botId}`), {
       id: botId,
-      name: `Bot Tỷ Phú ${botNum}`,
+      name: `Bot P35 #${botNum}`,
       color: botColor,
       joinedAt: Date.now(),
       isBot: true,
@@ -294,7 +349,7 @@ function RoomContent() {
     await set(msgRef, {
       id: msgRef.key || Date.now().toString(),
       senderName: me?.name || myName || "Khách",
-      senderColor: me?.color || "#a855f7",
+      senderColor: me?.color || "#9d8df1",
       text,
       createdAt: Date.now(),
     });
@@ -309,166 +364,234 @@ function RoomContent() {
 
   const myOwnedTiles =
     gameState && myId
-      ? currentMap.tiles.filter((t) => gameState.properties[t.id]?.ownerId === myId)
+      ? currentMap.tiles.filter(
+          (t) => gameState.properties[t.id]?.ownerId === myId
+        )
       : [];
 
+  const startingCashTr = Math.round(room.rules.startingCash / 1_000_000);
+
+  // Giao diện chọn ngoại hình nhân vật trước khi vào ghế (Mờ bàn cờ chuẩn ảnh 4)
+  const showAppearanceModal =
+    !gameState && (!isJoinedLobby || editingAppearance);
+
+  const appearanceSelectorNode = showAppearanceModal ? (
+    <div className="flex w-full max-w-sm flex-col items-center space-y-6 text-center">
+      <div className="space-y-1">
+        <h3 className="text-base sm:text-lg font-bold text-white">
+          Select your player appearance:
+        </h3>
+        <p className="text-xs text-[#9b8ec0]">
+          Chọn màu nhân vật phát sáng và tên hiển thị của bạn
+        </p>
+      </div>
+
+      {/* Ô nhập tên tối giản */}
+      <input
+        value={myName}
+        onChange={(e) => setMyName(e.target.value)}
+        placeholder="Tên hiển thị..."
+        maxLength={18}
+        className="w-56 rounded-xl border border-white/15 bg-[#1b1430]/90 px-4 py-2 text-center text-sm font-bold text-white focus:border-purple-400 focus:outline-none"
+      />
+
+      {/* Bảng 12 nhân vật mắt tròn 4x3 với hào quang phát sáng */}
+      <div className="grid grid-cols-4 gap-4 sm:gap-5 py-1">
+        {PLAYER_COLORS.map((color) => {
+          const taken = usedColorsByOthers.includes(color);
+          const selected = myColor === color;
+          return (
+            <button
+              key={color}
+              type="button"
+              disabled={taken}
+              onClick={() => setMyColor(color)}
+              className={`relative flex items-center justify-center rounded-full p-1 transition-transform duration-200 ${
+                taken
+                  ? "opacity-20 cursor-not-allowed scale-75"
+                  : selected
+                  ? "scale-125"
+                  : "opacity-80 hover:opacity-100 hover:scale-110"
+              }`}
+            >
+              <PlayerAvatar color={color} size="lg" glow={selected} />
+            </button>
+          );
+        })}
+      </div>
+
+      <button
+        onClick={handleJoinOrSaveAppearance}
+        disabled={!isJoinedLobby && lobbyList.length >= room.rules.maxPlayers}
+        className="inline-flex items-center gap-2 rounded-xl bg-[#7c4dff] px-7 py-3 text-sm font-extrabold text-white shadow-[0_8px_28px_rgba(124,77,255,0.5)] hover:bg-[#8d62ff] disabled:opacity-40 transition"
+      >
+        <span>{isJoinedLobby ? "Lưu ngoại hình" : "Join game"}</span>
+        <ArrowRight className="h-4 w-4" />
+      </button>
+    </div>
+  ) : null;
+
   return (
-    <main className="min-h-screen bg-[#0d0a17] text-gray-100 p-3 sm:p-5">
-      <div className="mx-auto grid max-w-[1480px] grid-cols-1 gap-4 lg:grid-cols-[280px_1fr_320px] items-start">
-        {/* CỘT TRÁI: Mã phòng, Âm thanh, Mời bạn & Chat */}
-        <aside className="rounded-2xl border border-white/10 bg-[#161224] p-4 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h1 className="text-lg font-extrabold text-white">
-                PHÒNG <span className="text-purple-400">{roomId}</span>
-              </h1>
-              <p className="text-[11px] text-gray-400">
-                {gameState
-                  ? gameState.phase === "finished"
-                    ? "Ván đấu đã kết thúc"
-                    : "Đang thi đấu Online"
-                  : `Sảnh chờ (${lobbyList.length}/${room.rules.maxPlayers})`}
-              </p>
-            </div>
-            <div className="flex items-center gap-1.5">
+    <main className="min-h-screen bg-[#120d1d] text-gray-100 p-2 sm:p-3.5">
+      <div
+        className={`mx-auto grid max-w-[1860px] grid-cols-1 gap-3.5 items-start ${
+          expandedBoard
+            ? "xl:grid-cols-[220px_minmax(0,1fr)_250px]"
+            : "lg:grid-cols-[255px_minmax(0,1fr)_305px]"
+        }`}
+      >
+        {/* ==================== CỘT TRÁI: THƯƠNG HIỆU P35, MICRO & CHAT ==================== */}
+        <aside className="space-y-3">
+          {/* Logo P35 by td & Thanh công cụ nhanh */}
+          <div className="rounded-2xl border border-white/[0.07] bg-[#181229] p-3.5 space-y-3">
+            <div className="flex items-baseline justify-between">
               <button
                 onClick={() => router.push("/")}
-                title="Rời phòng về trang chủ"
-                className="rounded-lg bg-white/10 p-1.5 text-gray-300 hover:bg-white/20"
+                className="text-left group"
               >
-                <LogOut className="h-4 w-4" />
+                <span className="text-2xl font-black tracking-tight text-white group-hover:text-purple-300 transition">
+                  P35
+                </span>
+                <span className="ml-1.5 text-xs font-extrabold text-[#9d8df1]">
+                  by td
+                </span>
               </button>
+              <span className="rounded-lg bg-white/5 px-2 py-0.5 text-[10px] font-mono font-bold text-purple-300">
+                #{roomId}
+              </span>
+            </div>
+
+            {/* Hàng icon điều khiển tối giản: Mic, Loa, Mở rộng bàn cờ, Reset */}
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={toggleMic}
+                title={
+                  micOn
+                    ? "Đang bật Micro đàm thoại (Bấm để tắt)"
+                    : "Bật Micro giao tiếp với phòng"
+                }
+                className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-bold transition ${
+                  micOn
+                    ? "bg-emerald-600 text-white shadow-[0_0_18px_rgba(16,185,129,0.5)]"
+                    : "bg-white/[0.06] text-gray-300 hover:bg-white/10"
+                }`}
+              >
+                {micOn ? (
+                  <>
+                    <Mic className="h-3.5 w-3.5 animate-pulse" /> Mic ON
+                  </>
+                ) : (
+                  <>
+                    <MicOff className="h-3.5 w-3.5 text-gray-400" /> Mic
+                  </>
+                )}
+              </button>
+
               <button
                 onClick={toggleSound}
-                title={muted ? "Bật âm thanh" : "Tắt âm thanh"}
-                className="rounded-lg bg-white/10 p-1.5 text-gray-200 hover:bg-white/20"
+                title={muted ? "Bật âm thanh game" : "Tắt âm thanh game"}
+                className="rounded-xl bg-white/[0.06] p-2 text-gray-300 hover:bg-white/10 transition"
               >
                 {muted ? (
                   <VolumeX className="h-4 w-4 text-rose-400" />
                 ) : (
-                  <Volume2 className="h-4 w-4 text-emerald-400" />
+                  <Volume2 className="h-4 w-4 text-purple-300" />
                 )}
               </button>
+
+              <button
+                onClick={() => setExpandedBoard(!expandedBoard)}
+                title="Phóng to / Thu gọn bàn cờ"
+                className="hidden lg:flex rounded-xl bg-white/[0.06] p-2 text-gray-300 hover:bg-white/10 transition"
+              >
+                <Maximize2 className="h-4 w-4" />
+              </button>
+
+              {gameState && isHost && (
+                <button
+                  onClick={handleResetToLobby}
+                  title="Về sảnh chờ / Đổi luật"
+                  className="rounded-xl bg-white/[0.06] p-2 text-gray-300 hover:bg-white/10 transition"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+
+            {micError && (
+              <p className="rounded-lg bg-rose-950/60 px-2.5 py-1.5 text-[10px] text-rose-300">
+                {micError}
+              </p>
+            )}
+          </div>
+
+          {/* Hộp Share this game */}
+          <div className="rounded-2xl border border-white/[0.07] bg-[#181229] p-3.5 space-y-2">
+            <div className="text-[11px] font-semibold text-[#9b8ec0]">
+              Share this game
+            </div>
+            <div className="flex items-center gap-1.5">
+              <div className="flex-1 truncate rounded-xl bg-[#110c1d] px-3 py-2 text-[11px] font-mono text-gray-300">
+                p35.td/room/{roomId}
+              </div>
               <button
                 onClick={handleCopyInvite}
-                className="flex items-center gap-1 rounded-lg bg-purple-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-purple-500"
+                className="flex shrink-0 items-center gap-1 rounded-xl bg-[#261d42] px-3 py-2 text-xs font-bold text-white hover:bg-[#332758] transition"
               >
                 {copied ? (
-                  <Check className="h-3.5 w-3.5" />
+                  <Check className="h-3.5 w-3.5 text-emerald-400" />
                 ) : (
                   <Copy className="h-3.5 w-3.5" />
                 )}
-                {copied ? "Đã chép" : "Link"}
+                {copied ? "Copied" : "Copy"}
               </button>
             </div>
           </div>
 
-          {gameState && isHost && (
-            <button
-              onClick={handleResetToLobby}
-              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 py-2 text-xs font-semibold text-gray-300 hover:bg-white/15 transition"
-            >
-              <RotateCcw className="h-3.5 w-3.5" /> Về sảnh chờ / Đổi luật
-            </button>
-          )}
-
-          {!gameState && !isJoinedLobby && (
-            <div className="rounded-xl border border-purple-500/40 bg-[#1e1933] p-3 space-y-2.5">
-              <div className="text-xs font-bold text-purple-300">Tham gia bàn chơi</div>
-              <input
-                value={myName}
-                onChange={(e) => setMyName(e.target.value)}
-                placeholder="Tên của bạn..."
-                maxLength={20}
-                className="w-full rounded-lg border border-white/10 bg-[#141024] px-2.5 py-1.5 text-xs text-white"
-              />
-              <div className="flex gap-1.5">
-                {PLAYER_COLORS.map((c) => (
-                  <button
-                    key={c}
-                    onClick={() => setMyColor(c)}
-                    style={{ backgroundColor: c }}
-                    className={`h-6 w-6 rounded-full border-2 ${
-                      myColor === c
-                        ? "border-white scale-110"
-                        : "border-transparent opacity-70"
-                    }`}
-                  />
-                ))}
-              </div>
-              <button
-                onClick={handleJoinLobby}
-                disabled={lobbyList.length >= room.rules.maxPlayers}
-                className="w-full rounded-lg bg-emerald-600 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-40"
-              >
-                {lobbyList.length >= room.rules.maxPlayers
-                  ? "Phòng đã đầy"
-                  : "Vào ghế chơi"}
-              </button>
-            </div>
-          )}
-
+          {/* Nút Bắt đầu trận & Thêm Bot (chỉ hiện ở Sảnh chờ cho Chủ phòng) */}
           {!gameState && isHost && (
-            <div className="space-y-2">
+            <div className="rounded-2xl border border-purple-500/25 bg-[#181229] p-3.5 space-y-2">
               <button
                 onClick={handleStartGame}
                 disabled={lobbyList.length < 2}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-sm font-bold text-white hover:bg-emerald-500 disabled:opacity-40 transition"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#7c4dff] py-2.5 text-sm font-extrabold text-white shadow-lg shadow-purple-600/30 hover:bg-[#8d62ff] disabled:opacity-40 transition"
               >
                 <Play className="h-4 w-4" />
-                {lobbyList.length < 2 ? "Cần tối thiểu 2 người" : "Bắt đầu ván đấu"}
+                {lobbyList.length < 2
+                  ? "Cần ít nhất 2 người"
+                  : "Bắt đầu ván đấu"}
               </button>
               {lobbyList.length < room.rules.maxPlayers && (
                 <button
                   onClick={handleAddBot}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-purple-400/40 bg-purple-600/20 py-2 text-xs font-bold text-purple-200 hover:bg-purple-600/35 transition"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] py-2 text-xs font-bold text-purple-200 hover:bg-white/10 transition"
                 >
-                  <Bot className="h-4 w-4" /> + Thêm Bot vào phòng
+                  <Bot className="h-4 w-4 text-purple-400" /> + Thêm Bot AI
                 </button>
               )}
             </div>
           )}
 
-          {!gameState && (
-            <div className="space-y-2 border-t border-white/10 pt-3">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-purple-300">
-                Bản đồ {!isHost && "(Chỉ chủ phòng đổi)"}
-              </div>
-              {MAPS.map((m) => (
-                <button
-                  key={m.id}
-                  disabled={!isHost}
-                  onClick={() => handleSelectMap(m.id)}
-                  className={`w-full rounded-xl border p-2.5 text-left transition ${
-                    m.id === room.mapId
-                      ? "border-purple-400 bg-purple-600/20"
-                      : "border-white/10 bg-[#1e1933]"
-                  } ${!isHost ? "cursor-default" : "hover:border-purple-400/50"}`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-white">{m.name}</span>
-                    <span className="rounded-full bg-purple-500/25 px-2 py-0.5 text-[10px] text-purple-200">
-                      {m.badge}
-                    </span>
-                  </div>
-                </button>
-              ))}
+          {/* Khung Chat tối giản */}
+          <div className="flex flex-col rounded-2xl border border-white/[0.07] bg-[#181229] p-3.5 h-[320px] lg:h-[380px]">
+            <div className="mb-2 text-center text-xs font-bold text-[#9b8ec0]">
+              Chat
             </div>
-          )}
-
-          {/* Khung Chat Realtime */}
-          <div className="space-y-2 border-t border-white/10 pt-3">
-            <div className="text-xs font-bold uppercase text-purple-300">Chat phòng</div>
-            <div className="max-h-[260px] space-y-1.5 overflow-y-auto pr-1 text-xs">
+            <div className="flex-1 space-y-1.5 overflow-y-auto pr-1 text-xs">
               {chatList.length === 0 ? (
-                <p className="text-[11px] text-gray-500">Chưa có tin nhắn nào...</p>
+                <div className="flex h-full items-center justify-center text-[11px] text-gray-500">
+                  Chưa có tin nhắn nào
+                </div>
               ) : (
                 chatList.map((msg) => (
                   <div
                     key={msg.id}
-                    className="rounded-lg bg-[#1e1933] px-2.5 py-1.5 break-words"
+                    className="rounded-xl bg-[#120d1d]/80 px-2.5 py-1.5 break-words"
                   >
-                    <span className="font-bold" style={{ color: msg.senderColor }}>
+                    <span
+                      className="font-bold"
+                      style={{ color: msg.senderColor }}
+                    >
                       {msg.senderName}:{" "}
                     </span>
                     <span className="text-gray-200">{msg.text}</span>
@@ -477,16 +600,16 @@ function RoomContent() {
               )}
               <div ref={chatEndRef} />
             </div>
-            <form onSubmit={handleSendChat} className="flex gap-1.5">
+            <form onSubmit={handleSendChat} className="mt-2.5 flex gap-1.5">
               <input
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
                 placeholder="Nhắn tin..."
-                className="flex-1 rounded-lg border border-white/10 bg-[#1e1933] px-2.5 py-1.5 text-xs text-white focus:border-purple-400 focus:outline-none"
+                className="flex-1 rounded-xl border border-white/10 bg-[#110c1d] px-3 py-2 text-xs text-white focus:border-purple-400 focus:outline-none"
               />
               <button
                 type="submit"
-                className="rounded-lg bg-purple-600 px-2.5 text-white hover:bg-purple-500"
+                className="rounded-xl bg-[#7c4dff] px-3 text-white hover:bg-[#8d62ff] transition"
               >
                 <Send className="h-3.5 w-3.5" />
               </button>
@@ -494,14 +617,17 @@ function RoomContent() {
           </div>
         </aside>
 
-        {/* CỘT GIỮA: Bàn cờ */}
-        <section className="flex justify-center">
+        {/* ==================== CỘT GIỮA: BÀN CỜ MỞ RỘNG CỠ LỚN ==================== */}
+        <section className="flex items-center justify-center">
           <Board
             map={currentMap}
             gameState={gameState}
             myId={myId}
             isHost={isHost}
+            expanded={expandedBoard}
+            onToggleExpand={() => setExpandedBoard(!expandedBoard)}
             selectedTile={selectedTile}
+            preGameOverlay={appearanceSelectorNode}
             onSelectTile={setSelectedTile}
             canControl={isMyTurn}
             onRoll={() =>
@@ -537,142 +663,302 @@ function RoomContent() {
               gameState && isMyTurn && pushGameState(sellHouse(gameState, tid))
             }
             onToggleMortgage={(tid) =>
-              gameState && isMyTurn && pushGameState(toggleMortgage(gameState, tid))
+              gameState &&
+              isMyTurn &&
+              pushGameState(toggleMortgage(gameState, tid))
             }
             onResetToLobby={handleResetToLobby}
           />
         </section>
 
-        {/* CỘT PHẢI: Người chơi, Giao dịch (Trades), Luật chơi & Tài sản */}
-        <aside className="rounded-2xl border border-white/10 bg-[#161224] p-4 space-y-4">
+        {/* ==================== CỘT PHẢI: NGƯỜI CHƠI PHÁT SÁNG, TIỀN TÙY CHỈNH & GIAO DỊCH ==================== */}
+        <aside className="space-y-3">
           {!gameState ? (
             <>
-              <div className="space-y-2">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-purple-300">
-                  <Users className="h-4 w-4" /> Người chơi trong phòng ({lobbyList.length}/
-                  {room.rules.maxPlayers})
+              {/* Danh sách ghế ngồi trong Sảnh */}
+              <div className="rounded-2xl border border-white/[0.07] bg-[#181229] p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between text-xs font-bold text-[#9b8ec0]">
+                  <span className="flex items-center gap-1.5">
+                    <Users className="h-3.5 w-3.5" /> Người chơi ({lobbyList.length}/
+                    {room.rules.maxPlayers})
+                  </span>
+                  {isJoinedLobby && (
+                    <button
+                      onClick={() => setEditingAppearance(true)}
+                      className="flex items-center gap-1 text-[11px] text-purple-300 hover:text-white"
+                    >
+                      <Palette className="h-3 w-3" /> Đổi màu
+                    </button>
+                  )}
                 </div>
-                {lobbyList.map((p) => (
-                  <div
-                    key={p.id}
-                    className="flex items-center justify-between rounded-xl border border-white/10 bg-[#1e1933] px-3 py-2 text-xs"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="h-3.5 w-3.5 rounded-full"
-                        style={{ backgroundColor: p.color }}
-                      />
-                      <span className="font-bold text-white">
-                        {p.name} {p.id === myId ? "(Bạn)" : ""}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      {p.id === room.hostId && (
-                        <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
-                          Chủ phòng
-                        </span>
-                      )}
-                      {p.isBot && (
-                        <>
-                          <span className="rounded bg-purple-500/25 px-1.5 py-0.5 text-[10px] font-bold text-purple-200">
-                            BOT
-                          </span>
-                          {isHost && (
-                            <button
-                              onClick={() => handleRemoveBot(p.id)}
-                              title="Xóa Bot"
-                              className="rounded p-1 text-gray-400 hover:bg-rose-500/20 hover:text-rose-300"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+
+                {lobbyList.length === 0 ? (
+                  <p className="py-2 text-xs text-gray-500">
+                    Hãy chọn màu nhân vật ở giữa bàn cờ để ngồi vào ghế!
+                  </p>
+                ) : (
+                  lobbyList.map((p) => {
+                    const isSpeaking = Boolean(speakingMap[p.id]);
+                    const hasMic = Boolean(micPeers[p.id]);
+                    return (
+                      <div
+                        key={p.id}
+                        style={{
+                          boxShadow:
+                            p.id === myId
+                              ? `0 0 18px ${p.color}25`
+                              : undefined,
+                        }}
+                        className="flex items-center justify-between rounded-xl border border-white/[0.08] bg-[#211938] px-3 py-2.5 text-xs"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <PlayerAvatar
+                            color={p.color}
+                            size="sm"
+                            glow
+                            speaking={isSpeaking}
+                          />
+                          <div>
+                            <div className="flex items-center gap-1.5 font-bold text-white">
+                              <span>{p.name}</span>
+                              {hasMic && (
+                                <Mic
+                                  className={`h-3 w-3 ${
+                                    isSpeaking
+                                      ? "text-emerald-400 animate-bounce"
+                                      : "text-emerald-400/60"
+                                  }`}
+                                />
+                              )}
+                            </div>
+                            {p.id === myId && (
+                              <span className="text-[10px] text-purple-300">
+                                Bạn
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          {p.id === room.hostId && (
+                            <span className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+                              <Crown className="h-3 w-3" /> Host
+                            </span>
                           )}
-                        </>
-                      )}
-                    </div>
-                  </div>
-                ))}
+                          {p.isBot && (
+                            <>
+                              <span className="rounded-lg bg-purple-500/20 px-2 py-0.5 text-[10px] font-bold text-purple-200">
+                                BOT
+                              </span>
+                              {isHost && (
+                                <button
+                                  onClick={() => handleRemoveBot(p.id)}
+                                  className="rounded p-1 text-gray-400 hover:text-rose-400"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
               </div>
 
-              <div className="space-y-2.5 border-t border-white/10 pt-3 text-xs">
-                <div className="flex items-center gap-1.5 font-bold text-purple-300">
-                  <Settings className="h-4 w-4" /> Luật chơi {!isHost && "(Chỉ xem)"}
+              {/* Game Settings chuẩn giao diện tối giản */}
+              <div className="rounded-2xl border border-white/[0.07] bg-[#181229] p-4 space-y-4 text-xs">
+                <div className="flex items-center justify-between font-bold text-[#9b8ec0]">
+                  <span className="flex items-center gap-1.5">
+                    <Settings className="h-3.5 w-3.5" /> Game settings
+                  </span>
+                  {!isHost && (
+                    <span className="text-[10px] text-gray-500">Chỉ xem</span>
+                  )}
                 </div>
 
+                {/* Số người tối đa */}
                 <div className="flex items-center justify-between">
-                  <span className="text-gray-300">Số người tối đa</span>
+                  <div>
+                    <div className="font-semibold text-white">Maximum players</div>
+                    <div className="text-[10px] text-gray-400">
+                      Số người tối đa trong bàn
+                    </div>
+                  </div>
                   <select
                     disabled={!isHost}
                     value={room.rules.maxPlayers}
                     onChange={(e) =>
                       handleUpdateRules({
-                        maxPlayers: Math.max(lobbyList.length, Number(e.target.value)),
+                        maxPlayers: Math.max(
+                          lobbyList.length,
+                          Number(e.target.value)
+                        ),
                       })
                     }
-                    className="rounded-lg border border-white/15 bg-[#221c3a] px-2 py-1 text-white font-semibold"
+                    className="rounded-xl border border-white/10 bg-[#241b3d] px-3 py-1.5 font-bold text-white"
                   >
                     {[2, 3, 4, 5, 6].map((n) => (
                       <option key={n} value={n}>
-                        {n} người
+                        {n}
                       </option>
                     ))}
                   </select>
                 </div>
 
+                {/* Phòng riêng tư */}
                 <div className="flex items-center justify-between">
-                  <span className="text-gray-300">Tiền khởi điểm</span>
-                  <select
+                  <div className="flex items-center gap-2">
+                    <KeyRound className="h-4 w-4 text-gray-400" />
+                    <div>
+                      <div className="font-semibold text-white">Private room</div>
+                      <div className="text-[10px] text-gray-400">
+                        Chỉ vào được bằng mã / link mời
+                      </div>
+                    </div>
+                  </div>
+                  <button
                     disabled={!isHost}
-                    value={room.rules.startingCash}
-                    onChange={(e) =>
-                      handleUpdateRules({ startingCash: Number(e.target.value) })
-                    }
-                    className="rounded-lg border border-white/15 bg-[#221c3a] px-2 py-1 text-amber-300 font-semibold"
+                    onClick={handleTogglePrivate}
+                    className={`inline-flex h-5 w-9 items-center rounded-full p-0.5 transition ${
+                      room.isPrivate
+                        ? "bg-[#7c4dff] justify-end"
+                        : "bg-gray-700 justify-start"
+                    }`}
                   >
-                    {[50, 100, 150, 200, 250, 300].map((tr) => (
-                      <option key={tr} value={tr * 1_000_000}>
-                        {formatVNDFull(tr * 1_000_000)}
-                      </option>
-                    ))}
-                  </select>
+                    <span className="h-4 w-4 rounded-full bg-white shadow" />
+                  </button>
                 </div>
 
-                {[
-                  { key: "x2FullSet", label: "x2 tiền thuê khi đủ bộ màu" },
-                  { key: "vacationCash", label: "Hũ tiền Nghỉ dưỡng" },
-                  { key: "auction", label: "Đấu giá khi bỏ qua đất" },
-                  { key: "noRentInPrison", label: "Ở tù không thu tiền thuê" },
-                  { key: "mortgage", label: "Cho phép cầm cố đất (50%)" },
-                  { key: "evenBuild", label: "Xây nhà đồng đều" },
-                  { key: "randomizeOrder", label: "Xáo trộn thứ tự chơi" },
-                ].map((item) => {
-                  const k = item.key as keyof GameRules;
-                  const active = Boolean(room.rules[k]);
-                  return (
-                    <button
-                      key={item.key}
+                {/* SỐ TIỀN KHỞI ĐIỂM TÙY CHỈNH */}
+                <div className="space-y-2 border-t border-white/[0.07] pt-3">
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center gap-1.5 font-semibold text-white">
+                      <Coins className="h-3.5 w-3.5 text-amber-400" /> Tiền khởi điểm
+                    </span>
+                    <span className="font-extrabold text-amber-300">
+                      {formatVNDShort(room.rules.startingCash)}
+                    </span>
+                  </div>
+
+                  {/* Ô nhập tự do số Triệu VNĐ */}
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min={10}
+                      max={10000}
+                      step={10}
                       disabled={!isHost}
-                      onClick={() => handleUpdateRules({ [k]: !active })}
-                      className="flex w-full items-center justify-between rounded-lg bg-[#1e1933] px-3 py-2 text-left disabled:opacity-75"
-                    >
-                      <span className="text-gray-200">{item.label}</span>
-                      <span
-                        className={`inline-flex h-5 w-9 items-center rounded-full p-0.5 transition ${
-                          active ? "bg-purple-600 justify-end" : "bg-gray-600 justify-start"
+                      value={startingCashTr}
+                      onChange={(e) => {
+                        const valTr = Math.max(
+                          10,
+                          Math.min(10000, Number(e.target.value) || 10)
+                        );
+                        handleUpdateRules({ startingCash: valTr * 1_000_000 });
+                      }}
+                      className="w-full rounded-xl border border-white/10 bg-[#110c1d] px-3 py-1.5 text-xs font-bold text-amber-300 focus:border-purple-400 focus:outline-none disabled:opacity-60"
+                    />
+                    <span className="shrink-0 text-[11px] font-bold text-gray-400">
+                      Triệu ₫
+                    </span>
+                  </div>
+
+                  {/* Các mức bấm nhanh */}
+                  {isHost && (
+                    <div className="flex flex-wrap gap-1">
+                      {[100, 150, 300, 500, 1000].map((tr) => (
+                        <button
+                          key={tr}
+                          type="button"
+                          onClick={() =>
+                            handleUpdateRules({ startingCash: tr * 1_000_000 })
+                          }
+                          className={`rounded-lg px-2 py-1 text-[10px] font-bold transition ${
+                            startingCashTr === tr
+                              ? "bg-[#7c4dff] text-white"
+                              : "bg-white/5 text-gray-400 hover:bg-white/15 hover:text-white"
+                          }`}
+                        >
+                          {tr >= 1000 ? `${tr / 1000} Tỷ` : `${tr} Tr`}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Chọn Bản đồ */}
+                <div className="space-y-2 border-t border-white/[0.07] pt-3">
+                  <div className="flex items-center gap-1.5 font-semibold text-white">
+                    <MapIcon className="h-3.5 w-3.5 text-purple-400" /> Board map
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {MAPS.map((m) => (
+                      <button
+                        key={m.id}
+                        disabled={!isHost}
+                        onClick={() => handleSelectMap(m.id)}
+                        className={`rounded-xl border p-2 text-left transition ${
+                          m.id === room.mapId
+                            ? "border-purple-400 bg-purple-600/20 text-white"
+                            : "border-white/5 bg-[#120d1d] text-gray-400 hover:border-white/20"
                         }`}
                       >
-                        <span className="h-4 w-4 rounded-full bg-white shadow" />
-                      </span>
-                    </button>
-                  );
-                })}
+                        <div className="truncate text-[11px] font-bold">
+                          {m.name}
+                        </div>
+                        <div className="text-[9px] text-purple-300">{m.badge}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Luật chơi */}
+                <div className="space-y-2 border-t border-white/[0.07] pt-3">
+                  <div className="font-semibold text-[#9b8ec0]">
+                    Gameplay rules
+                  </div>
+                  {[
+                    { key: "x2FullSet", label: "x2 tiền thuê đủ bộ màu" },
+                    { key: "vacationCash", label: "Quỹ thưởng Nghỉ dưỡng" },
+                    { key: "auction", label: "Đấu giá khi bỏ qua đất" },
+                    { key: "noRentInPrison", label: "Ở tù không thu tiền thuê" },
+                    { key: "mortgage", label: "Cầm cố tài sản (50%)" },
+                    { key: "evenBuild", label: "Xây nhà đồng đều" },
+                    { key: "randomizeOrder", label: "Xáo trộn lượt đi" },
+                  ].map((item) => {
+                    const k = item.key as keyof GameRules;
+                    const active = Boolean(room.rules[k]);
+                    return (
+                      <button
+                        key={item.key}
+                        disabled={!isHost}
+                        onClick={() => handleUpdateRules({ [k]: !active })}
+                        className="flex w-full items-center justify-between py-1 text-left disabled:opacity-75"
+                      >
+                        <span className="text-gray-300">{item.label}</span>
+                        <span
+                          className={`inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition ${
+                            active
+                              ? "bg-[#7c4dff] justify-end"
+                              : "bg-gray-700 justify-start"
+                          }`}
+                        >
+                          <span className="h-4 w-4 rounded-full bg-white shadow" />
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </>
           ) : (
             <>
-              {/* Danh sách người chơi */}
-              <div className="space-y-2">
-                <div className="text-xs font-bold uppercase text-purple-300">
-                  Người chơi
+              {/* Danh sách người chơi trong trận — Phát sáng rực theo màu người đang đi */}
+              <div className="rounded-2xl border border-white/[0.07] bg-[#181229] p-3.5 space-y-2">
+                <div className="text-xs font-bold text-[#9b8ec0]">
+                  Bảng xếp hạng Tỷ Phú
                 </div>
                 {gameState.players.map((p, idx) => {
                   const isTurn =
@@ -683,33 +969,59 @@ function RoomContent() {
                     gameState,
                     p.id
                   );
+                  const isSpeaking = Boolean(speakingMap[p.id]);
+                  const hasMic = Boolean(micPeers[p.id]);
+
                   return (
                     <div
                       key={p.id}
-                      className={`flex items-center justify-between rounded-xl border p-2.5 ${
+                      style={{
+                        borderColor: isTurn ? p.color : undefined,
+                        boxShadow: isTurn
+                          ? `0 0 22px ${p.color}40, inset 0 0 12px ${p.color}20`
+                          : undefined,
+                      }}
+                      className={`flex items-center justify-between rounded-2xl border p-2.5 transition-all ${
                         p.bankrupt
-                          ? "border-white/5 bg-black/30 opacity-40 line-through"
+                          ? "border-white/5 bg-black/30 opacity-35 line-through"
                           : isTurn
-                          ? "border-purple-400 bg-purple-600/20"
-                          : "border-white/10 bg-[#1e1933]"
+                          ? "bg-[#241b3d]"
+                          : "border-white/[0.06] bg-[#1d1632]"
                       }`}
                     >
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="h-4 w-4 shrink-0 rounded-full border border-white"
-                          style={{ backgroundColor: p.color }}
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <PlayerAvatar
+                          color={p.color}
+                          size="sm"
+                          glow={isTurn}
+                          speaking={isSpeaking}
                         />
-                        <div>
-                          <div className="text-xs font-bold text-white">
-                            {p.name} {p.id === myId ? "(Bạn)" : ""}{" "}
-                            {p.inPrison ? "⛓️" : ""}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1 text-xs font-bold text-white truncate">
+                            <span className="truncate">{p.name}</span>
+                            {p.id === myId && (
+                              <span className="text-[10px] text-purple-300">
+                                (Bạn)
+                              </span>
+                            )}
+                            {p.inPrison && <span>⛓️</span>}
+                            {hasMic && (
+                              <Mic
+                                className={`h-3 w-3 shrink-0 ${
+                                  isSpeaking
+                                    ? "text-emerald-400 animate-bounce"
+                                    : "text-emerald-400/60"
+                                }`}
+                              />
+                            )}
                           </div>
-                          <div className="text-[10px] text-gray-400">
+                          <div className="truncate text-[10px] text-gray-400">
                             {currentMap.tiles[p.position]?.name}
                           </div>
                         </div>
                       </div>
-                      <div className="text-right">
+
+                      <div className="text-right shrink-0 pl-2">
                         <div
                           className={`text-xs font-extrabold ${
                             p.money < 0 ? "text-rose-400" : "text-amber-300"
@@ -728,26 +1040,26 @@ function RoomContent() {
                 })}
               </div>
 
-              {/* Khu vực GIAO DỊCH (Trades) giống Richup.io */}
-              <div className="space-y-2 border-t border-white/10 pt-3">
+              {/* Khu vực GIAO DỊCH (Trades) */}
+              <div className="rounded-2xl border border-white/[0.07] bg-[#181229] p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-1.5 text-xs font-bold text-purple-300">
-                    <ArrowLeftRight className="h-3.5 w-3.5" /> Giao dịch (
+                  <span className="flex items-center gap-1.5 text-xs font-bold text-[#9b8ec0]">
+                    <ArrowLeftRight className="h-3.5 w-3.5" /> Trades (
                     {gameState.trades.length})
                   </span>
                   {amIAlive && gameState.phase === "playing" && (
                     <button
                       onClick={() => setShowTradeModal(true)}
-                      className="rounded-lg bg-purple-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-purple-500"
+                      className="rounded-xl bg-[#7c4dff] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#8d62ff] transition"
                     >
-                      + Tạo
+                      + Tạo giao dịch
                     </button>
                   )}
                 </div>
 
                 {gameState.trades.length === 0 ? (
                   <p className="text-[11px] text-gray-500">
-                    Chưa có đề nghị giao dịch nào.
+                    Chưa có đề nghị trao đổi nào.
                   </p>
                 ) : (
                   <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
@@ -761,7 +1073,7 @@ function RoomContent() {
                       return (
                         <div
                           key={tr.id}
-                          className="rounded-xl border border-purple-400/30 bg-[#1e1933] p-2.5 text-[11px] space-y-1.5"
+                          className="rounded-xl border border-purple-400/30 bg-[#211938] p-2.5 text-[11px] space-y-1.5"
                         >
                           <div className="font-bold text-white">
                             {fromP?.name} ⇄ {toP?.name}
@@ -791,7 +1103,7 @@ function RoomContent() {
                                 }
                                 className="flex-1 rounded-lg bg-emerald-600 py-1 font-bold text-white hover:bg-emerald-500"
                               >
-                                Chấp nhận
+                                Đồng ý
                               </button>
                               <button
                                 onClick={() =>
@@ -814,7 +1126,7 @@ function RoomContent() {
                               }
                               className="w-full rounded-lg bg-white/10 py-1 font-semibold text-gray-300 hover:bg-white/20"
                             >
-                              Hủy đề nghị
+                              Thu hồi
                             </button>
                           )}
                         </div>
@@ -824,19 +1136,19 @@ function RoomContent() {
                 )}
               </div>
 
-              {/* Tài sản của bạn */}
-              <div className="space-y-2 border-t border-white/10 pt-3">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-purple-300">
+              {/* Tài sản của bạn (kèm ảnh nhỏ địa danh) */}
+              <div className="rounded-2xl border border-white/[0.07] bg-[#181229] p-3.5 space-y-2.5">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-[#9b8ec0]">
                   <Home className="h-3.5 w-3.5" /> Tài sản của bạn (
                   {myOwnedTiles.length})
                 </div>
 
                 {myOwnedTiles.length === 0 ? (
                   <p className="text-xs text-gray-500">
-                    Bạn chưa sở hữu ô đất nào.
+                    Bạn chưa sở hữu bất động sản nào.
                   </p>
                 ) : (
-                  <div className="max-h-[210px] space-y-2 overflow-y-auto pr-1">
+                  <div className="max-h-[220px] space-y-1.5 overflow-y-auto pr-1">
                     {myOwnedTiles.map((t) => {
                       const prop = gameState.properties[t.id];
                       const fullSet = ownsFullGroup(
@@ -853,26 +1165,34 @@ function RoomContent() {
                       return (
                         <div
                           key={t.id}
-                          className="rounded-xl border border-white/10 bg-[#1e1933] p-2 text-xs space-y-1.5"
+                          className="rounded-xl border border-white/[0.06] bg-[#1f1836] p-2 text-xs space-y-1.5"
                         >
-                          <div className="flex items-center justify-between">
+                          <div className="flex items-center justify-between gap-2">
                             <button
                               onClick={() => setSelectedTile(t)}
-                              className="flex items-center gap-1.5 font-bold text-white hover:text-purple-300"
+                              className="flex items-center gap-2 font-bold text-white hover:text-purple-300 truncate"
                             >
-                              {t.color && (
-                                <span
-                                  className="h-3 w-3 rounded-sm"
-                                  style={{ backgroundColor: t.color }}
+                              {t.image ? (
+                                <img
+                                  src={t.image}
+                                  alt={t.name}
+                                  className="h-6 w-6 rounded-md object-cover shrink-0"
                                 />
+                              ) : (
+                                t.color && (
+                                  <span
+                                    className="h-3 w-3 rounded-sm shrink-0"
+                                    style={{ backgroundColor: t.color }}
+                                  />
+                                )
                               )}
-                              <span>{t.name}</span>
+                              <span className="truncate">{t.name}</span>
                             </button>
-                            <span className="text-[10px] text-emerald-300">
+                            <span className="text-[10px] shrink-0 text-emerald-300">
                               {prop.mortgaged
                                 ? "🔒 Cầm cố"
                                 : prop.houses === 5
-                                ? "🏨 Khách sạn"
+                                ? "🏨 KS"
                                 : prop.houses > 0
                                 ? `🏠 x${prop.houses}`
                                 : ""}
@@ -889,7 +1209,7 @@ function RoomContent() {
                                     onClick={() =>
                                       pushGameState(buildHouse(gameState, t.id))
                                     }
-                                    className="rounded bg-emerald-600/80 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-emerald-500"
+                                    className="rounded-lg bg-emerald-600/85 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-emerald-500"
                                   >
                                     + Xây ({formatVNDShort(t.houseCost)})
                                   </button>
@@ -899,7 +1219,7 @@ function RoomContent() {
                                   onClick={() =>
                                     pushGameState(sellHouse(gameState, t.id))
                                   }
-                                  className="rounded bg-amber-600/80 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-amber-500"
+                                  className="rounded-lg bg-amber-600/85 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-amber-500"
                                 >
                                   - Bán nhà
                                 </button>
@@ -913,9 +1233,9 @@ function RoomContent() {
                                         toggleMortgage(gameState, t.id)
                                       )
                                     }
-                                    className="rounded bg-slate-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-slate-500"
+                                    className="rounded-lg bg-slate-700 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-slate-600"
                                   >
-                                    {prop.mortgaged ? "Chuộc đất" : "Cầm cố"}
+                                    {prop.mortgaged ? "Chuộc" : "Cầm cố"}
                                   </button>
                                 )}
                             </div>
@@ -929,7 +1249,7 @@ function RoomContent() {
                 {isMyTurn && (
                   <button
                     onClick={() => pushGameState(declareBankruptcy(gameState))}
-                    className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-950/40 py-2 text-xs font-bold text-rose-300 hover:bg-rose-900/60 transition"
+                    className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-950/35 py-2 text-xs font-bold text-rose-300 hover:bg-rose-900/55 transition"
                   >
                     <Skull className="h-3.5 w-3.5" /> Tuyên bố phá sản
                   </button>
@@ -968,13 +1288,7 @@ function RoomContent() {
 
 export default function RoomPage() {
   return (
-    <Suspense
-      fallback={
-        <main className="flex min-h-screen items-center justify-center bg-[#0d0a17] text-purple-300">
-          Đang tải phòng...
-        </main>
-      }
-    >
+    <Suspense fallback={<LoadingScreen message="Loading game..." />}>
       <RoomContent />
     </Suspense>
   );

@@ -8,6 +8,8 @@ export const CHANCE_CARDS: Card[] = [
     deck: "chance",
     title: "Vé máy bay hạng thương gia",
     description: "Bay thẳng về ô BẮT ĐẦU và nhận ngay 20 Triệu ₫.",
+    image:
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/48/Cathay_Pacific_-_A330-300_-_Business_Class_%288108289508%29.jpg/500px-Cathay_Pacific_-_A330-300_-_Business_Class_%288108289508%29.jpg",
     effect: { type: "move_to", tileId: 0, passStartBonus: true },
   },
   {
@@ -15,6 +17,8 @@ export const CHANCE_CARDS: Card[] = [
     deck: "chance",
     title: "Kẹt xe giờ cao điểm",
     description: "Đường quá đông, bạn phải lùi lại 3 ô.",
+    image:
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/02/World_Class_Traffic_Jam_2_%287454479488%29.jpg/500px-World_Class_Traffic_Jam_2_%287454479488%29.jpg",
     effect: { type: "move_relative", steps: -3 },
   },
   {
@@ -22,6 +26,8 @@ export const CHANCE_CARDS: Card[] = [
     deck: "chance",
     title: "Vi phạm luật giao thông",
     description: "Vào thẳng NHÀ TÙ, không nhận tiền qua ô Bắt đầu.",
+    image:
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ed/Washington_DC_Metropolitan_Police_Department_Dodge_Charger_No._1605.jpg/500px-Washington_DC_Metropolitan_Police_Department_Dodge_Charger_No._1605.jpg",
     effect: { type: "go_to_prison" },
   },
   {
@@ -29,20 +35,27 @@ export const CHANCE_CARDS: Card[] = [
     deck: "chance",
     title: "Trúng cổ phiếu công nghệ",
     description: "Lãi đậm! Ngân hàng chi trả cổ tức +15 Triệu ₫.",
+    image:
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/78/New_York_Stock_Exchange_Facade_2015.jpg/500px-New_York_Stock_Exchange_Facade_2015.jpg",
     effect: { type: "money", amount: 15 * M },
   },
   {
     id: "c5",
     deck: "chance",
     title: "Bảo trì bất động sản",
-    description: "Trả 2,5 Triệu cho mỗi căn nhà và 10 Triệu cho mỗi khách sạn bạn sở hữu.",
+    description:
+      "Trả 2,5 Triệu cho mỗi căn nhà và 10 Triệu cho mỗi khách sạn bạn sở hữu.",
+    image:
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/82/Palacio_de_Sobrellano%2C_Comillas.jpg/500px-Palacio_de_Sobrellano%2C_Comillas.jpg",
     effect: { type: "pay_per_house", houseFee: 2.5 * M, hotelFee: 10 * M },
   },
   {
     id: "c6",
     deck: "chance",
-    title: "Du lịch Sài Gòn",
-    description: "Tiến thẳng tới ô cuối cùng (ô 39). Qua Bắt đầu được cộng 20 Triệu.",
+    title: "Chuyến bay tới trung tâm kinh tế",
+    description: "Tiến thẳng tới ô 39. Qua Bắt đầu được cộng 20 Triệu ₫.",
+    image:
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/86/Ho_Chi_Minh_City%2C_City_Hall%2C_2020-01_CN-03.jpg/500px-Ho_Chi_Minh_City%2C_City_Hall%2C_2020-01_CN-03.jpg",
     effect: { type: "move_to", tileId: 39, passStartBonus: true },
   },
   {
@@ -50,6 +63,8 @@ export const CHANCE_CARDS: Card[] = [
     deck: "chance",
     title: "Phạt tốc độ cao tốc",
     description: "Nộp phạt nguội 5 Triệu ₫ vào ngân sách.",
+    image:
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/77/US_131%2C_M-6%2C_68th_St_interchange.jpg/500px-US_131%2C_M-6%2C_68th_St_interchange.jpg",
     effect: { type: "money", amount: -5 * M },
   },
 ];
@@ -60,6 +75,8 @@ export const TREASURE_CARDS: Card[] = [
     deck: "treasure",
     title: "Trúng vé số kiến thiết",
     description: "Thần tài gõ cửa! Nhận ngay 20 Triệu ₫.",
+    image:
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f7/Texas_Lottery_drawing.jpg/500px-Texas_Lottery_drawing.jpg",
     effect: { type: "money", amount: 20 * M },
   },
   {
@@ -67,6 +84,8 @@ export const TREASURE_CARDS: Card[] = [
     deck: "treasure",
     title: "Sinh nhật Tỷ Phú",
     description: "Mỗi người chơi khác mừng tuổi bạn 3 Triệu ₫.",
+    image:
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/06/Delicious_Birthday_Cake_%2814346969741%29.jpg/500px-Delicious_Birthday_Cake_%2814346969741%29.jpg",
     effect: { type: "collect_from_all", amount: 3 * M },
   },
   {
@@ -74,6 +93,8 @@ export const TREASURE_CARDS: Card[] = [
     deck: "treasure",
     title: "Hoàn thuế cuối năm",
     description: "Nhận tiền hoàn thuế +10 Triệu ₫ từ nhà nước.",
+    image:
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0a/Dubai_gold_coins.jpg/500px-Dubai_gold_coins.jpg",
     effect: { type: "money", amount: 10 * M },
   },
   {
@@ -81,20 +102,26 @@ export const TREASURE_CARDS: Card[] = [
     deck: "treasure",
     title: "Khám sức khỏe tổng quát",
     description: "Thanh toán viện phí 8 Triệu ₫.",
+    image:
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/88/Hospital-de-Bellvitge.jpg/500px-Hospital-de-Bellvitge.jpg",
     effect: { type: "money", amount: -8 * M },
   },
   {
     id: "t5",
     deck: "treasure",
-    title: "Đầu tư quán cà phê thành công",
+    title: "Đầu tư chuỗi cà phê thắng lớn",
     description: "Thu lợi nhuận quý này +12 Triệu ₫.",
+    image:
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b7/Viet-coffee.jpg/500px-Viet-coffee.jpg",
     effect: { type: "money", amount: 12 * M },
   },
   {
     id: "t6",
     deck: "treasure",
-    title: "Đóng học phí cho con",
-    description: "Chi trả 10 Triệu ₫.",
+    title: "Tài trợ học bổng đại học",
+    description: "Chi trả 10 Triệu ₫ đóng góp quỹ giáo dục.",
+    image:
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4d/Columbia_University%2C_NYC_%28June_2014%29_-_09.JPG/500px-Columbia_University%2C_NYC_%28June_2014%29_-_09.JPG",
     effect: { type: "money", amount: -10 * M },
   },
 ];
