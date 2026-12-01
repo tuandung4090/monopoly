@@ -7,7 +7,7 @@ export const CHANCE_CARDS: Card[] = [
     id: "c1",
     deck: "chance",
     title: "Vé máy bay hạng thương gia",
-    description: "Bay thẳng về ô BẮT ĐẦU và nhận ngay 20 Triệu ₫.",
+    description: "Bay thẳng về đúng ô BẮT ĐẦU và nhận thưởng lớn +30 Triệu ₫.",
     image:
       "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/48/Cathay_Pacific_-_A330-300_-_Business_Class_%288108289508%29.jpg/500px-Cathay_Pacific_-_A330-300_-_Business_Class_%288108289508%29.jpg",
     effect: { type: "move_to", tileId: 0, passStartBonus: true },

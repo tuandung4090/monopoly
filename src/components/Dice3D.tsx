@@ -1,7 +1,32 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Eye, Hand, Sparkles } from "lucide-react";
+import { Hand, Sparkles } from "lucide-react";
+
+// Icon Vector Mở Bát Sứ phát sáng sắc nét (đồng bộ phong cách vector với icon Máy bay Sân bay)
+export function BowlLiftIcon({ className = "h-4 w-4" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.1"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+    >
+      {/* Đĩa dưới */}
+      <ellipse cx="12" cy="18.5" rx="8.5" ry="2.5" />
+      {/* Thân bát sứ vòm đang nhấc nghiêng mở lên */}
+      <path d="M4.5 13.5C5.2 8.2 8.6 5.5 13.2 6.2C17.8 6.9 20.1 10.4 19.6 15.2L4.5 13.5Z" />
+      {/* Núm trôn bát trên đỉnh */}
+      <path d="M11.2 5.9C11.5 4.4 13.8 4.6 13.7 6.2" />
+      {/* Tia sáng hé mở */}
+      <path d="M7.5 16L9 14.8" />
+      <path d="M12 16.5V15" />
+    </svg>
+  );
+}
 
 const DOTS_MAP: Record<number, number[]> = {
   1: [4],
@@ -489,23 +514,27 @@ export function DiceBowlArena({
 
   return (
     <div className="flex flex-col items-center space-y-2 select-none">
-      {/* Công tắc Tự mở bát / Mở bát thủ công (Nặn) */}
-      <div className="flex items-center gap-2 rounded-full border border-amber-400/25 bg-[#18122b]/95 px-3 py-1 text-[11px] shadow-md">
-        <span className="text-gray-300 font-medium">Chế độ mở bát:</span>
+      {/* Công tắc Tự mở bát / Mở bát thủ công với Icon Vector kiểu Sân bay */}
+      <div className="flex items-center gap-2 rounded-full border border-sky-400/25 bg-[#18122b]/95 px-3 py-1 text-[11px] shadow-md">
+        <span className="text-gray-300 font-medium">Chế độ bát:</span>
         <button
           type="button"
           onClick={onToggleAutoOpen}
           className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-extrabold transition ${
             autoOpenBowl
-              ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400/45"
-              : "bg-gradient-to-r from-amber-300 to-amber-500 text-[#1a1026] shadow-[0_0_14px_rgba(251,191,36,0.5)]"
+              ? "bg-sky-500/20 text-sky-300 border border-sky-400/45 shadow-[0_0_12px_rgba(56,189,248,0.28)]"
+              : "bg-amber-500/20 text-amber-300 border border-amber-400/50 shadow-[0_0_14px_rgba(251,191,36,0.35)]"
           }`}
         >
           {autoOpenBowl ? (
-            <>⚡ Tự mở bát</>
+            <>
+              <BowlLiftIcon className="h-3.5 w-3.5 text-sky-300 drop-shadow-[0_0_6px_rgba(56,189,248,0.75)]" />
+              <span>Tự mở bát</span>
+            </>
           ) : (
             <>
-              <Hand className="h-3 w-3" /> Nặn bát thủ công
+              <Hand className="h-3.5 w-3.5 text-amber-300 drop-shadow-[0_0_6px_rgba(251,191,36,0.75)]" />
+              <span>Nặn bát thủ công</span>
             </>
           )}
         </button>
@@ -651,14 +680,15 @@ export function DiceBowlArena({
         )}
       </div>
 
-      {/* Nút Mở Bát Nhanh khi đang ở pha nặn thủ công */}
+      {/* Nút Mở Bát Nhanh với Icon Vector phát sáng đồng bộ kiểu Sân bay */}
       {bowlStage === "covered" && !localSlidingAway && canSqueeze && (
         <button
           type="button"
           onClick={triggerSlideOpenBowl}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-300 via-amber-400 to-orange-400 px-4 py-1.5 text-xs font-black text-[#1a1026] shadow-lg hover:brightness-110 active:scale-95 transition"
+          className="inline-flex items-center gap-2 rounded-xl border border-sky-400/45 bg-gradient-to-r from-[#241d46] via-[#2c2358] to-[#1e183b] px-4 py-1.5 text-xs font-extrabold text-sky-200 shadow-[0_6px_20px_rgba(56,189,248,0.28)] hover:border-sky-300 hover:text-white active:scale-95 transition"
         >
-          <Eye className="h-3.5 w-3.5" /> Mở bát ngay
+          <BowlLiftIcon className="h-4 w-4 text-sky-300 drop-shadow-[0_2px_8px_rgba(56,189,248,0.85)]" />
+          <span>Mở bát ngay</span>
         </button>
       )}
     </div>

@@ -430,10 +430,18 @@ const chance = (name = "Cơ Hội"): RawTile => ({
   icon: "❓",
 });
 
-const tax = (name: string, amountTr: number, icon = "💸"): RawTile => ({
+const tax = (
+  name: string,
+  amountTr: number,
+  icon = "💸",
+  taxPercent?: number
+): RawTile => ({
   name,
   type: "tax",
   taxAmount: amountTr * M,
+  ...(taxPercent || name.includes("TNCN") || name.includes("Thu Nhập")
+    ? { taxPercent: taxPercent || 10 }
+    : {}),
   icon,
 });
 
@@ -555,7 +563,7 @@ const CLASSIC_WORLD_TILES: Tile[] = enrichTiles([
   prop(1, "Bangkok", "brown", "#92400e", 6, 5),
   { id: 2, name: "Khí Vận", type: "treasure", icon: "🧰" },
   prop(3, "Manila", "brown", "#92400e", 6, 5),
-  { id: 4, name: "Thuế Thu Nhập", type: "tax", taxAmount: 20 * M, icon: "💸" },
+  { id: 4, name: "Thuế TNCN", type: "tax", taxPercent: 10, taxAmount: 20 * M, icon: "💸" },
   { id: 5, name: "SB Changi", type: "airport", price: 20 * M, icon: "✈️" },
   prop(6, "Istanbul", "lightblue", "#38bdf8", 10, 5),
   { id: 7, name: "Cơ Hội", type: "chance", icon: "❓" },
@@ -703,7 +711,7 @@ const ASIA_48_TILES: Tile[] = buildSquareMap(
     p("Phnôm Pênh", "brown", "#92400e", 7, 5),
     chest(),
     p("Manila", "brown", "#92400e", 8, 5),
-    tax("Thuế Hải Quan", 18),
+    tax("Thuế TNCN", 18, "💸", 10),
     air("SB Nội Bài"),
     p("Hà Nội", "lightblue", "#38bdf8", 11, 7),
     p("Đà Nẵng", "lightblue", "#38bdf8", 12, 7),
@@ -759,7 +767,7 @@ const EURO_AMERICA_52_TILES: Tile[] = buildSquareMap(
     p("Santorini", "brown", "#92400e", 8, 5),
     chest(),
     p("Istanbul", "brown", "#92400e", 9, 5),
-    tax("Thuế Thông Hành", 18),
+    tax("Thuế TNCN", 18, "💸", 10),
     p("Budapest", "lightblue", "#38bdf8", 11, 7),
     air("SB Munich"),
     p("Prague", "lightblue", "#38bdf8", 12, 7),

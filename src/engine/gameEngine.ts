@@ -13,7 +13,8 @@ import {
   TradeOffer,
 } from "@/types/game";
 
-const START_BONUS = 20_000_000;
+export const PASS_START_BONUS = 20_000_000; // Đi ngang qua ô Bắt đầu: +20 Triệu
+export const EXACT_START_BONUS = 30_000_000; // Đáp dừng ĐÚNG tại ô Bắt đầu: +30 Triệu
 export const JAIL_FINE = 5_000_000;
 
 export const TURN_LIMIT_MS = 3 * 60 * 1000;
@@ -78,11 +79,12 @@ function nextDeadline(): number {
   return Date.now() + TURN_LIMIT_MS;
 }
 
-// Chuyển lượt sang người chơi kế tiếp; nếu người đó đang phải nghỉ dưỡng (vacationTurns > 0) thì tự động trừ lượt nghỉ và skip qua người tiếp theo!
+// Chuyển lượt sang người chơi kế tiếp; nếu người đó đang nghỉ dưỡng (vacationTurns > 0) thì tự động trừ lượt nghỉ và skip qua người tiếp theo!
 function advanceToNextPlayer(state: GameState): GameState {
   state.activeCard = null;
   state.doublesCount = 0;
   state.rolledDouble = false;
+  state.pendingMove = null;
   state.turnDeadline = nextDeadline();
 
   const totalPlayers = state.players.length;
@@ -99,7 +101,7 @@ function advanceToNextPlayer(state: GameState): GameState {
       candidate.vacationTurns = Math.max(0, (candidate.vacationTurns || 0) - 1);
       state.logs = addLog(
         state.logs,
-        `🏝️ đang nghỉ dưỡng nên mất 1 lượt — tự động nhường lượt sang người kế tiếp!`,
+        `đang nghỉ dưỡng nên mất 1 lượt — tự động nhường lượt sang người kế tiếp!`,
         "info",
         candidate
       );
@@ -111,7 +113,6 @@ function advanceToNextPlayer(state: GameState): GameState {
     return state;
   }
 
-  // Phòng trường hợp tất cả đều đã trừ hết lượt nghỉ
   for (let i = 0; i < totalPlayers; i++) {
     idx = (idx + 1) % totalPlayers;
     if (!state.players[idx].bankrupt) {
@@ -149,7 +150,11 @@ export function createInitialGameState(
   return {
     phase: "playing",
     mapId,
-    rules,
+    rules: {
+      ...rules,
+      noRentInPrison: true,
+      vacationCash: true,
+    },
     players,
     currentPlayerIndex: 0,
     properties: {},
@@ -171,6 +176,7 @@ export function createInitialGameState(
     winnerId: null,
     lastEvent: "turn",
     lastMove: null,
+    pendingMove: null,
     lastPurchased: null,
   };
 }
@@ -232,8 +238,9 @@ function calculateRent(
   const prop = state.properties[tile.id];
   if (!prop || prop.mortgaged) return 0;
 
+  // LUẬT MỚI CỐ ĐỊNH: Chủ nhà đang ở trong Tù thì khách đến KHÔNG cần phải trả tiền thuê!
   const owner = state.players.find((p) => p.id === ownerId);
-  if (owner?.inPrison && state.rules.noRentInPrison) return 0;
+  if (owner?.inPrison) return 0;
 
   if (tile.type === "airport") {
     const ownedAirports = map.tiles.filter(
@@ -309,7 +316,7 @@ function resolveLanding(state: GameState, diceSum: number): GameState {
     return state;
   }
 
-  // TRẠM NGHỈ DƯỠNG: Nhận toàn bộ hũ tiền + hủy mọi hành động (cấm xây nhà, mất thêm 1 lượt kế) + TỰ ĐỘNG SKIP SANG NGƯỜI KẾ TIẾP!
+  // TRẠM NGHỈ DƯỠNG: Lấy hết toàn bộ tiền Hũ Nghỉ Dưỡng đang tích lũy + tự hủy hành động + nghỉ 1 lượt & tự động skip qua người khác!
   if (tile.type === "vacation") {
     if (state.vacationPot > 0) {
       const pot = state.vacationPot;
@@ -318,7 +325,7 @@ function resolveLanding(state: GameState, diceSum: number): GameState {
       state.lastEvent = "coin";
       state.logs = addLog(
         state.logs,
-        `🏝️ vào Trạm Nghỉ Dưỡng hốt trọn hũ thưởng +${formatVNDFull(pot)}! (Hủy hành động, nghỉ 1 lượt & tự chuyển lượt)`,
+        `bước vào Trạm Nghỉ Dưỡng lấy trọn Hũ thưởng +${formatVNDFull(pot)}! (Nghỉ 1 lượt & tự chuyển lượt)`,
         "good",
         player
       );
@@ -326,7 +333,7 @@ function resolveLanding(state: GameState, diceSum: number): GameState {
       state.lastEvent = "turn";
       state.logs = addLog(
         state.logs,
-        `🏝️ vào Trạm Nghỉ Dưỡng! (Tự hủy hành động, nghỉ 1 lượt & chuyển sang người kế tiếp)`,
+        `vào Trạm Nghỉ Dưỡng! (Hủy hành động, nghỉ 1 lượt & tự chuyển sang người kế tiếp)`,
         "info",
         player
       );
@@ -337,17 +344,35 @@ function resolveLanding(state: GameState, diceSum: number): GameState {
     return advanceToNextPlayer(state);
   }
 
+  // Ô THUẾ: Thuế TNCN trừ 10% tiền hiện có của người chơi; TẤT CẢ tiền bị trừ cho Ngân hàng đều bỏ hết vào Hũ Nghỉ Dưỡng!
   if (tile.type === "tax") {
-    const fee = tile.taxAmount || 10_000_000;
-    player.money -= fee;
-    state.vacationPot += fee;
-    state.lastEvent = "rent";
-    state.logs = addLog(
-      state.logs,
-      `nộp ${tile.name} -${formatVNDFull(fee)} (góp vào Hũ Nghỉ dưỡng)`,
-      "bad",
-      player
-    );
+    let fee = 0;
+    if (tile.taxPercent) {
+      fee = Math.max(
+        0,
+        Math.round((Math.max(0, player.money) * tile.taxPercent) / 100)
+      );
+      player.money -= fee;
+      state.vacationPot += fee;
+      state.lastEvent = "rent";
+      state.logs = addLog(
+        state.logs,
+        `nộp ${tile.name} (-${tile.taxPercent}% tài khoản = -${formatVNDFull(fee)}) → bỏ vào Hũ Nghỉ dưỡng`,
+        "bad",
+        player
+      );
+    } else {
+      fee = tile.taxAmount || 10_000_000;
+      player.money -= fee;
+      state.vacationPot += fee;
+      state.lastEvent = "rent";
+      state.logs = addLog(
+        state.logs,
+        `nộp ${tile.name} -${formatVNDFull(fee)} → bỏ vào Hũ Nghỉ dưỡng`,
+        "bad",
+        player
+      );
+    }
     state.turnPhase = "end";
     return state;
   }
@@ -384,6 +409,18 @@ function resolveLanding(state: GameState, diceSum: number): GameState {
     }
 
     const owner = state.players.find((p) => p.id === prop.ownerId);
+    if (owner?.inPrison) {
+      state.logs = addLog(
+        state.logs,
+        `đến ${tile.name} — miễn trả tiền thuê vì chủ đất đang ở trong tù`,
+        "info",
+        player,
+        owner
+      );
+      state.turnPhase = "end";
+      return state;
+    }
+
     const rent = calculateRent(state, map, tile, prop.ownerId, diceSum);
     if (rent > 0 && owner) {
       player.money -= rent;
@@ -400,13 +437,6 @@ function resolveLanding(state: GameState, diceSum: number): GameState {
       state.logs = addLog(
         state.logs,
         `đến ${tile.name} (đang cầm cố, miễn tiền thuê)`,
-        "info",
-        player
-      );
-    } else if (owner?.inPrison && state.rules.noRentInPrison) {
-      state.logs = addLog(
-        state.logs,
-        `đến ${tile.name} (chủ đất đang ở tù, miễn tiền thuê)`,
         "info",
         player
       );
@@ -438,10 +468,18 @@ function applyCardEffect(
     return state;
   }
 
+  // Nếu thẻ trừ tiền nộp cho Ngân hàng -> bỏ toàn bộ vào Hũ Nghỉ Dưỡng!
   if (ef.type === "money") {
     player.money += ef.amount;
     if (ef.amount < 0) {
-      state.vacationPot += Math.abs(ef.amount);
+      const bankFee = Math.abs(ef.amount);
+      state.vacationPot += bankFee;
+      state.logs = addLog(
+        state.logs,
+        `nộp ${formatVNDFull(bankFee)} cho Ngân hàng → bỏ vào Hũ Nghỉ dưỡng`,
+        "bad",
+        player
+      );
     }
     state.lastEvent = ef.amount >= 0 ? "coin" : "bad";
     state.turnPhase = "end";
@@ -487,7 +525,7 @@ function applyCardEffect(
       state.lastEvent = "rent";
       state.logs = addLog(
         state.logs,
-        `trả phí bảo trì nhà đất -${formatVNDFull(fee)} (vào Hũ Nghỉ dưỡng)`,
+        `trả phí bảo trì nhà đất -${formatVNDFull(fee)} → bỏ vào Hũ Nghỉ dưỡng`,
         "bad",
         player
       );
@@ -500,31 +538,44 @@ function applyCardEffect(
     const targetTileId =
       ef.tileId < 0 || ef.tileId >= totalTiles ? totalTiles - 1 : ef.tileId;
     const oldPos = player.position;
-    if (ef.passStartBonus && targetTileId < oldPos) {
-      player.money += START_BONUS;
-      state.logs = addLog(
-        state.logs,
-        `qua ô Bắt đầu nhận +${formatVNDFull(START_BONUS)}`,
-        "good",
-        player
-      );
-    }
-    const steps = (targetTileId - oldPos + totalTiles) % totalTiles;
-    player.position = targetTileId;
+    const rawSteps = (targetTileId - oldPos + totalTiles) % totalTiles;
+    const animSteps = Math.max(1, Math.min(rawSteps, 14));
+
+    state.turnPhase = "moving";
+    state.pendingMove = {
+      from: oldPos,
+      to: targetTileId,
+      steps: rawSteps,
+      d1: state.dice?.[0] || 1,
+      d2: state.dice?.[1] || 1,
+      isDouble: false,
+      isCardMove: true,
+      passStartBonus: Boolean(ef.passStartBonus),
+    };
     state.lastMove = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       playerId: player.id,
       from: oldPos,
       to: targetTileId,
-      steps: Math.min(steps, 14),
+      steps: animSteps,
     };
-    return resolveLanding(state, diceSum);
+    return state;
   }
 
   if (ef.type === "move_relative") {
     const oldPos = player.position;
     const newPos = (oldPos + ef.steps + totalTiles) % totalTiles;
-    player.position = newPos;
+    state.turnPhase = "moving";
+    state.pendingMove = {
+      from: oldPos,
+      to: newPos,
+      steps: ef.steps,
+      d1: state.dice?.[0] || 1,
+      d2: state.dice?.[1] || 1,
+      isDouble: false,
+      isCardMove: true,
+      passStartBonus: false,
+    };
     state.lastMove = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       playerId: player.id,
@@ -532,16 +583,15 @@ function applyCardEffect(
       to: newPos,
       steps: ef.steps,
     };
-    return resolveLanding(state, diceSum);
+    return state;
   }
 
   state.turnPhase = "end";
   return state;
 }
 
-// ==================== LUẬT NHÀ TÙ MỚI (TRẢ 5 TR / BẮT BUỘC TRẢ SAU 3 LƯỢT / VÉ RA TÙ KHÍ VẬN) ====================
+// ==================== LUẬT NHÀ TÙ (TRẢ 5 TR / BẮT BUỘC TRẢ SAU 3 LƯỢT / VÉ RA TÙ KHÍ VẬN) ====================
 
-// 1. Trả 5 Triệu để ra tù sớm (chuyển sang khu Thăm tù & kết thúc lượt, lượt sau mới đi)
 export function payJailFine(prev: GameState): GameState {
   const state = cloneState(prev);
   const player = state.players[state.currentPlayerIndex];
@@ -563,14 +613,13 @@ export function payJailFine(prev: GameState): GameState {
   state.turnDeadline = nextDeadline();
   state.logs = addLog(
     state.logs,
-    `nộp ${formatVNDFull(JAIL_FINE)} để ra tù (sang khu Thăm tù, lượt sau bắt đầu đi)`,
+    `nộp ${formatVNDFull(JAIL_FINE)} để ra tù (tiền phạt bỏ vào Hũ Nghỉ dưỡng, lượt sau bắt đầu đi)`,
     "info",
     player
   );
   return state;
 }
 
-// 2. Dùng Vé Ra Tù Miễn Phí nhận từ Khí Vận / Cơ Hội
 export function useJailFreeCard(prev: GameState): GameState {
   const state = cloneState(prev);
   const player = state.players[state.currentPlayerIndex];
@@ -592,14 +641,13 @@ export function useJailFreeCard(prev: GameState): GameState {
   state.turnDeadline = nextDeadline();
   state.logs = addLog(
     state.logs,
-    `🎫 sử dụng Vé Ra Tù Miễn Phí để mở khóa khỏi Nhà Tù! (Lượt sau bắt đầu đi)`,
+    `sử dụng Vé Ra Tù Miễn Phí để mở khóa khỏi Nhà Tù! (Lượt sau bắt đầu đi)`,
     "good",
     player
   );
   return state;
 }
 
-// 3. Ngồi chờ trong tù (không có đổ đôi miễn phí): đủ 3 lượt thì BẮT BUỘC nộp 5 Triệu để ra tù!
 export function waitInPrison(prev: GameState): GameState {
   const state = cloneState(prev);
   const player = state.players[state.currentPlayerIndex];
@@ -621,7 +669,7 @@ export function waitInPrison(prev: GameState): GameState {
     state.lastEvent = "rent";
     state.logs = addLog(
       state.logs,
-      `đã hết 3 lượt tù — bắt buộc nộp phạt ${formatVNDFull(JAIL_FINE)} để ra tù! (Lượt sau bắt đầu đi)`,
+      `đã hết 3 lượt tù — bắt buộc nộp ${formatVNDFull(JAIL_FINE)} vào Hũ Nghỉ dưỡng để ra tù!`,
       "bad",
       player
     );
@@ -639,9 +687,9 @@ export function waitInPrison(prev: GameState): GameState {
   return state;
 }
 
-// ==================== XÚC XẮC & CHẾ ĐỘ NẶN BÁT ("XIN MỜI NẶN") ====================
+// ==================== DI CHUYỂN 2 BƯỚC: KHỞI HÀNH NHẢY Ô -> ĐI XONG MỚI TÍNH TIỀN & GHI LỊCH SỬ! ====================
 
-function executeMoveWithDice(
+function beginMovementWithDice(
   state: GameState,
   d1: number,
   d2: number
@@ -668,6 +716,7 @@ function executeMoveWithDice(
       state.turnPhase = "end";
       state.lastEvent = "jail";
       state.lastMove = null;
+      state.pendingMove = null;
       state.logs = addLog(
         state.logs,
         `đổ đôi 3 lần liên tiếp [${d1}-${d2}] → bị bắt VÀO TÙ!`,
@@ -683,16 +732,17 @@ function executeMoveWithDice(
 
   const oldPos = player.position;
   const newPos = (oldPos + sum) % totalTiles;
-  if (oldPos + sum >= totalTiles) {
-    player.money += START_BONUS;
-    state.logs = addLog(
-      state.logs,
-      `đi qua Bắt đầu nhận +${formatVNDFull(START_BONUS)}`,
-      "good",
-      player
-    );
-  }
-  player.position = newPos;
+
+  // CHƯA CỘNG/TRỪ TIỀN VÀ CHƯA GHI LỊCH SỬ ĐÍCH ĐẾN — Đợi quân cờ nhảy xong tới ô mới xử lý tại completeMovement!
+  state.turnPhase = "moving";
+  state.pendingMove = {
+    from: oldPos,
+    to: newPos,
+    steps: sum,
+    d1,
+    d2,
+    isDouble,
+  };
   state.lastMove = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     playerId: player.id,
@@ -701,26 +751,66 @@ function executeMoveWithDice(
     steps: sum,
   };
 
-  state.logs = addLog(
-    state.logs,
-    `đổ ${d1} + ${d2} = ${sum}${isDouble ? " (ĐÔI!)" : ""} → đến ${map.tiles[newPos].name}`,
-    "info",
-    player
-  );
-
-  const prevEvent = state.lastEvent;
-  const afterLanding = resolveLanding(state, sum);
-  if (
-    afterLanding.lastEvent !== "rent" &&
-    afterLanding.lastEvent !== "jail" &&
-    afterLanding.lastEvent !== "coin"
-  ) {
-    afterLanding.lastEvent = prevEvent;
-  }
-  return afterLanding;
+  return state;
 }
 
-// BƯỚC 1 (Khi bật Nặn bát thủ công): Xóc xúc xắc nằm sẵn dưới bát, chờ người chơi kéo bát "Xin mời nặn!" rồi quân cờ mới nhảy!
+// ĐƯỢC GỌI NGAY KHI QUÂN CỜ NHẢY TỚI Ô ĐÍCH: Lúc này mới ghi lịch sử, cộng +20Tr/+30Tr Bắt Đầu và tính tiền thuê/thuế/thẻ!
+export function completeMovement(prev: GameState): GameState {
+  if (
+    prev.phase !== "playing" ||
+    prev.turnPhase !== "moving" ||
+    !prev.pendingMove
+  ) {
+    return prev;
+  }
+
+  const state = cloneState(prev);
+  const map = getMap(state.mapId);
+  const totalTiles = map.tiles.length;
+  const player = state.players[state.currentPlayerIndex];
+  const pm = state.pendingMove!;
+  state.pendingMove = null;
+  state.turnDeadline = nextDeadline();
+
+  player.position = pm.to;
+
+  if (!pm.isCardMove) {
+    state.logs = addLog(
+      state.logs,
+      `đổ ${pm.d1} + ${pm.d2} = ${pm.steps}${pm.isDouble ? " (ĐÔI!)" : ""} → đến ${map.tiles[pm.to].name}`,
+      "info",
+      player
+    );
+  }
+
+  // KIỂM TRA Ô BẮT ĐẦU: Dừng ĐÚNG tại ô Bắt Đầu (ô 0) nhận +30 Triệu; Đi ngang vượt qua ô Bắt Đầu nhận +20 Triệu!
+  if (pm.to === 0 && (!pm.isCardMove || pm.passStartBonus !== false)) {
+    player.money += EXACT_START_BONUS;
+    state.lastEvent = "pass_start";
+    state.logs = addLog(
+      state.logs,
+      `đến đúng ô BẮT ĐẦU — nhận thưởng rực rỡ +${formatVNDFull(EXACT_START_BONUS)}!`,
+      "good",
+      player
+    );
+  } else if (
+    (!pm.isCardMove && pm.from + pm.steps > totalTiles) ||
+    (pm.isCardMove && pm.passStartBonus && pm.to < pm.from)
+  ) {
+    player.money += PASS_START_BONUS;
+    state.lastEvent = "pass_start";
+    state.logs = addLog(
+      state.logs,
+      `đi qua ô Bắt đầu nhận +${formatVNDFull(PASS_START_BONUS)}`,
+      "good",
+      player
+    );
+  }
+
+  return resolveLanding(state, pm.d1 + pm.d2);
+}
+
+// BƯỚC 1 (Khi bật Nặn bát thủ công): Xóc xúc xắc nằm sẵn dưới bát sứ trắng, chưa ghi lịch sử!
 export function shakeBowlForRoll(prev: GameState): GameState {
   if (prev.phase !== "playing" || prev.turnPhase !== "roll") return prev;
   const current = prev.players[prev.currentPlayerIndex];
@@ -734,27 +824,22 @@ export function shakeBowlForRoll(prev: GameState): GameState {
   state.turnPhase = "squeeze";
   state.turnDeadline = nextDeadline();
   state.lastEvent = "dice";
-  state.logs = addLog(
-    state.logs,
-    `đã xóc bát xong — Xin mời nặn bát!`,
-    "special",
-    state.players[state.currentPlayerIndex]
-  );
   return state;
 }
 
-// BƯỚC 2 (Khi người chơi kéo mở bát xong): Công bố kết quả xúc xắc và cho quân cờ nhảy từng ô!
+// BƯỚC 2 (Khi người chơi kéo mở bát xong): Cho quân cờ bắt đầu nhảy từng ô!
 export function revealBowlAndMove(prev: GameState): GameState {
   if (prev.phase !== "playing" || prev.turnPhase !== "squeeze") return prev;
   const state = cloneState(prev);
   const [d1, d2] = state.dice || [1, 1];
-  return executeMoveWithDice(state, d1, d2);
+  return beginMovementWithDice(state, d1, d2);
 }
 
-// Tung xúc xắc & tự mở bát di chuyển ngay (Chế độ Tự mở bát / Bot AI)
+// Tung xúc xắc & tự mở bát khởi hành nhảy ô
 export function rollDiceAndMove(prev: GameState): GameState {
   if (prev.phase !== "playing") return prev;
   if (prev.turnPhase === "squeeze") return revealBowlAndMove(prev);
+  if (prev.turnPhase === "moving") return completeMovement(prev);
   if (prev.turnPhase !== "roll") return prev;
 
   const current = prev.players[prev.currentPlayerIndex];
@@ -764,7 +849,7 @@ export function rollDiceAndMove(prev: GameState): GameState {
   state.activeCard = null;
   const d1 = Math.floor(Math.random() * 6) + 1;
   const d2 = Math.floor(Math.random() * 6) + 1;
-  return executeMoveWithDice(state, d1, d2);
+  return beginMovementWithDice(state, d1, d2);
 }
 
 export function buyCurrentTile(prev: GameState): GameState {
@@ -791,7 +876,7 @@ export function buyCurrentTile(prev: GameState): GameState {
   };
   state.logs = addLog(
     state.logs,
-    `đã mua 🏠 ${tile.name} (${formatVNDFull(tile.price)})`,
+    `đã mua ${tile.name} (${formatVNDFull(tile.price)})`,
     "good",
     player
   );
@@ -862,7 +947,7 @@ function checkAuctionFinish(state: GameState): GameState {
     };
     state.logs = addLog(
       state.logs,
-      `thắng đấu giá 🏠 ${tile.name} (${formatVNDFull(state.auction.currentBid)})`,
+      `thắng đấu giá ${tile.name} (${formatVNDFull(state.auction.currentBid)})`,
       "good",
       winner
     );
@@ -894,7 +979,7 @@ function checkAuctionFinish(state: GameState): GameState {
         };
         state.logs = addLog(
           state.logs,
-          `thắng đấu giá 🏠 ${tile.name} (${formatVNDFull(state.auction.currentBid)})`,
+          `thắng đấu giá ${tile.name} (${formatVNDFull(state.auction.currentBid)})`,
           "good",
           winner
         );
@@ -1135,7 +1220,6 @@ export function buildHouse(prev: GameState, tileId: number): GameState {
   const map = getMap(state.mapId);
   const player = state.players[state.currentPlayerIndex];
 
-  // Đang ở Nghỉ dưỡng thì cấm xây nhà (hủy hành động)
   if (
     (player.vacationTurns || 0) > 0 ||
     map.tiles[player.position]?.type === "vacation"
@@ -1168,7 +1252,7 @@ export function buildHouse(prev: GameState, tileId: number): GameState {
   state.lastEvent = "build";
   state.logs = addLog(
     state.logs,
-    `xây ${prop.houses === 5 ? "Khách sạn 🏨" : `Nhà cấp ${prop.houses}`} tại ${tile.name}`,
+    `xây ${prop.houses === 5 ? "Khách sạn" : `Nhà cấp ${prop.houses}`} tại ${tile.name}`,
     "good",
     player
   );
@@ -1300,7 +1384,7 @@ export function declareBankruptcy(prev: GameState): GameState {
     state.lastEvent = "win";
     state.logs = addLog(
       state.logs,
-      `TRỞ THÀNH TỶ PHÚ CHIẾN THẮNG! 🏆`,
+      `TRỞ THÀNH TỶ PHÚ CHIẾN THẮNG!`,
       "special",
       alive[0]
     );
@@ -1321,6 +1405,10 @@ export function handleTurnTimeout(prev: GameState): GameState {
   state.activeCard = null;
   const player = state.players[state.currentPlayerIndex];
 
+  if (state.turnPhase === "moving") {
+    return completeMovement(state);
+  }
+
   if (state.turnPhase === "roll") {
     state.logs = addLog(
       state.logs,
@@ -1328,7 +1416,8 @@ export function handleTurnTimeout(prev: GameState): GameState {
       "info",
       player
     );
-    return rollDiceAndMove(state);
+    const rolled = rollDiceAndMove(state);
+    return rolled.turnPhase === "moving" ? completeMovement(rolled) : rolled;
   }
 
   if (state.turnPhase === "squeeze") {
@@ -1338,7 +1427,10 @@ export function handleTurnTimeout(prev: GameState): GameState {
       "info",
       player
     );
-    return revealBowlAndMove(state);
+    const revealed = revealBowlAndMove(state);
+    return revealed.turnPhase === "moving"
+      ? completeMovement(revealed)
+      : revealed;
   }
 
   if (state.turnPhase === "action") {
@@ -1378,7 +1470,7 @@ export function handleTurnTimeout(prev: GameState): GameState {
         };
         state.logs = addLog(
           state.logs,
-          `thắng đấu giá 🏠 ${tile.name} (${formatVNDFull(state.auction.currentBid)})`,
+          `thắng đấu giá ${tile.name} (${formatVNDFull(state.auction.currentBid)})`,
           "good",
           winner
         );
@@ -1513,6 +1605,11 @@ export function stepBotActions(prev: GameState): GameState {
 
   const player = prev.players[prev.currentPlayerIndex];
   if (!player || !player.isBot || player.bankrupt) return prev;
+
+  // Nếu Bot rút thẻ di chuyển (turnPhase === "moving"), đợi nhảy tới ô đích rồi mới đóng thẻ!
+  if (prev.turnPhase === "moving") {
+    return completeMovement(prev);
+  }
 
   if (prev.activeCard) return { ...prev, activeCard: null };
 

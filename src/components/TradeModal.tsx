@@ -5,6 +5,7 @@ import { GameMap, GameState, TradeOffer } from "@/types/game";
 import { formatVNDFull, formatVNDShort } from "@/lib/format";
 import { groupHasAnyHouses } from "@/engine/gameEngine";
 import PlayerAvatar from "./PlayerAvatar";
+import { UtilityVectorIcon } from "./Board";
 import { X, ArrowLeftRight, Eye, Plane } from "lucide-react";
 
 interface TradeModalProps {
@@ -184,6 +185,10 @@ export default function TradeModal({
                             <span className="flex h-9 w-12 items-center justify-center rounded-lg bg-[#241c40] shrink-0">
                               <Plane className="h-5 w-5 text-sky-300" />
                             </span>
+                          ) : t.type === "utility" ? (
+                            <span className="flex h-9 w-12 items-center justify-center rounded-lg bg-[#241c40] shrink-0">
+                              <UtilityVectorIcon name={t.name} className="h-5 w-5" />
+                            </span>
                           ) : t.image ? (
                             <img
                               src={t.image}
@@ -284,6 +289,10 @@ export default function TradeModal({
                           {t.type === "airport" ? (
                             <span className="flex h-9 w-12 items-center justify-center rounded-lg bg-[#241c40] shrink-0">
                               <Plane className="h-5 w-5 text-sky-300" />
+                            </span>
+                          ) : t.type === "utility" ? (
+                            <span className="flex h-9 w-12 items-center justify-center rounded-lg bg-[#241c40] shrink-0">
+                              <UtilityVectorIcon name={t.name} className="h-5 w-5" />
                             </span>
                           ) : t.image ? (
                             <img
@@ -433,6 +442,10 @@ export function TradeViewModal({
                         <span className="flex h-8 w-10 items-center justify-center rounded-md bg-[#241c40] shrink-0">
                           <Plane className="h-4 w-4 text-sky-300" />
                         </span>
+                      ) : t.type === "utility" ? (
+                        <span className="flex h-8 w-10 items-center justify-center rounded-md bg-[#241c40] shrink-0">
+                          <UtilityVectorIcon name={t.name} className="h-4 w-4" />
+                        </span>
                       ) : (
                         t.image && (
                           <img
@@ -487,6 +500,10 @@ export function TradeViewModal({
                       {t.type === "airport" ? (
                         <span className="flex h-8 w-10 items-center justify-center rounded-md bg-[#241c40] shrink-0">
                           <Plane className="h-4 w-4 text-sky-300" />
+                        </span>
+                      ) : t.type === "utility" ? (
+                        <span className="flex h-8 w-10 items-center justify-center rounded-md bg-[#241c40] shrink-0">
+                          <UtilityVectorIcon name={t.name} className="h-4 w-4" />
                         </span>
                       ) : (
                         t.image && (

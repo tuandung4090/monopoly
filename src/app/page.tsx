@@ -108,7 +108,7 @@ export default function HomePage() {
           x2FullSet: true,
           vacationCash: true,
           auction: true,
-          noRentInPrison: false,
+          noRentInPrison: true,
           mortgage: true,
           evenBuild: true,
           randomizeOrder: true,

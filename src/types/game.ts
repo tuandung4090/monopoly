@@ -142,6 +142,17 @@ export interface LastPurchaseInfo {
   color: string;
 }
 
+export interface PendingMoveInfo {
+  from: number;
+  to: number;
+  steps: number;
+  d1: number;
+  d2: number;
+  isDouble: boolean;
+  isCardMove?: boolean;
+  passStartBonus?: boolean;
+}
+
 export interface GameState {
   phase: "lobby" | "playing" | "finished";
   mapId: string;
@@ -152,7 +163,7 @@ export interface GameState {
   dice: [number, number] | null;
   doublesCount: number;
   rolledDouble: boolean;
-  turnPhase: "roll" | "squeeze" | "action" | "auction" | "end";
+  turnPhase: "roll" | "squeeze" | "moving" | "action" | "auction" | "end";
   turnDeadline: number | null;
   vacationPot: number;
   activeCard: Card | null;
@@ -162,5 +173,6 @@ export interface GameState {
   winnerId: string | null;
   lastEvent?: SoundEventName | null;
   lastMove?: LastMoveInfo | null;
+  pendingMove?: PendingMoveInfo | null;
   lastPurchased?: LastPurchaseInfo | null;
 }

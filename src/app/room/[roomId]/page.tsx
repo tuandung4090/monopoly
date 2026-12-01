@@ -6,7 +6,7 @@ import { onValue, push, ref, remove, set, update } from "firebase/database";
 import { db } from "@/lib/firebase";
 import { sound } from "@/lib/sound";
 import { useVoiceChat } from "@/hooks/useVoiceChat";
-import Board from "@/components/Board";
+import Board, { UtilityVectorIcon } from "@/components/Board";
 import TradeModal, { TradeViewModal } from "@/components/TradeModal";
 import LoadingScreen from "@/components/LoadingScreen";
 import PlayerAvatar from "@/components/PlayerAvatar";
@@ -20,6 +20,7 @@ import {
   buildHouse,
   buyCurrentTile,
   calculatePlayerNetWorth,
+  completeMovement,
   createInitialGameState,
   createTradeOffer,
   declareBankruptcy,
@@ -52,11 +53,13 @@ import {
   Eye,
   Home,
   KeyRound,
+  Lock,
   Map as MapIcon,
   Maximize2,
   Mic,
   MicOff,
   Palette,
+  Palmtree,
   Plane,
   Play,
   RotateCcw,
@@ -85,6 +88,7 @@ function normalizeGameState(raw?: GameState | null): GameState | null {
     winnerId: raw.winnerId || null,
     lastEvent: raw.lastEvent || null,
     lastMove: raw.lastMove || null,
+    pendingMove: raw.pendingMove || null,
     lastPurchased: raw.lastPurchased || null,
     turnDeadline: raw.turnDeadline || null,
     auction: raw.auction
@@ -193,8 +197,13 @@ function RoomContent() {
     const gs = normalizeGameState(room.gameState);
     if (!gs || gs.phase !== "playing") return;
 
+    const hopSteps = Math.abs(gs.lastMove?.steps || 6);
     const delayMs =
-      gs.turnPhase === "action" || gs.turnPhase === "end" ? 2400 : 1250;
+      gs.turnPhase === "moving"
+        ? 1350 + hopSteps * 105 + 160
+        : gs.turnPhase === "action" || gs.turnPhase === "end"
+        ? 1350
+        : 1150;
 
     const timer = setTimeout(() => {
       const next = stepBotActions(gs);
@@ -465,17 +474,23 @@ function RoomContent() {
     </div>
   ) : null;
 
+  const isLargeMap = currentMap.tiles.length > 40;
+
   return (
-    <main className="min-h-screen lg:h-screen lg:overflow-hidden bg-[#120d1d] text-gray-100 p-1.5">
+    <main
+      className={`min-h-screen ${
+        isLargeMap ? "" : "lg:h-screen lg:overflow-hidden"
+      } bg-[#120d1d] text-gray-100 p-1.5`}
+    >
       <div
-        className={`mx-auto grid h-full w-full grid-cols-1 gap-2 items-stretch ${
-          expandedBoard
-            ? "lg:grid-cols-[200px_minmax(0,1fr)_235px]"
+        className={`mx-auto grid h-full w-full grid-cols-1 gap-2 items-start ${
+          expandedBoard || isLargeMap
+            ? "lg:grid-cols-[208px_minmax(0,1fr)_248px]"
             : "lg:grid-cols-[248px_minmax(0,1fr)_292px]"
         }`}
       >
         {/* ==================== CỘT TRÁI ==================== */}
-        <aside className="flex flex-col gap-2 lg:h-[calc(100vh-12px)] lg:overflow-hidden">
+        <aside className="flex flex-col gap-2 lg:sticky lg:top-1.5 lg:h-[calc(100vh-12px)] lg:overflow-hidden">
           <div className="shrink-0 rounded-2xl border border-white/[0.07] bg-[#181229] p-3 space-y-2.5">
             <div className="flex items-baseline justify-between">
               <button
@@ -677,6 +692,11 @@ function RoomContent() {
               if (!gameState || !isMyTurn) return;
               pushGameState(revealBowlAndMove(gameState));
             }}
+            onMovementComplete={() => {
+              if (!gameState || !isMyTurn || gameState.turnPhase !== "moving")
+                return;
+              pushGameState(completeMovement(gameState));
+            }}
             onPayJail={() =>
               gameState && isMyTurn && pushGameState(payJailFine(gameState))
             }
@@ -724,7 +744,7 @@ function RoomContent() {
         </section>
 
         {/* ==================== CỘT PHẢI ==================== */}
-        <aside className="flex flex-col gap-2 lg:h-[calc(100vh-12px)] lg:overflow-y-auto pr-0.5">
+        <aside className="flex flex-col gap-2 lg:sticky lg:top-1.5 lg:h-[calc(100vh-12px)] lg:overflow-y-auto pr-0.5">
           {!gameState ? (
             <>
               <div className="rounded-2xl border border-white/[0.07] bg-[#181229] p-3.5 space-y-2.5">
@@ -1059,22 +1079,24 @@ function RoomContent() {
                             {p.inPrison && (
                               <span
                                 title={`Đang ở tù (${p.prisonTurns}/3)`}
-                                className="rounded bg-amber-500/20 px-1 text-[9px] text-amber-300"
+                                className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1 text-[9px] text-amber-300"
                               >
-                                ⛓️ {p.prisonTurns}/3
+                                <Lock className="h-2.5 w-2.5" />
+                                {p.prisonTurns}/3
                               </span>
                             )}
                             {(p.vacationTurns || 0) > 0 && (
-                              <span className="rounded bg-emerald-500/20 px-1 text-[9px] text-emerald-300">
-                                🏝️ Nghỉ
+                              <span className="inline-flex items-center gap-0.5 rounded bg-emerald-500/20 px-1 text-[9px] text-emerald-300">
+                                <Palmtree className="h-2.5 w-2.5" /> Nghỉ
                               </span>
                             )}
                             {(p.jailFreeCards || 0) > 0 && (
                               <span
                                 title="Đang giữ Vé Ra Tù Miễn Phí"
-                                className="rounded bg-sky-500/25 px-1 text-[9px] text-sky-300"
+                                className="inline-flex items-center gap-0.5 rounded bg-sky-500/25 px-1 text-[9px] text-sky-300"
                               >
-                                🎫×{p.jailFreeCards}
+                                <KeyRound className="h-2.5 w-2.5" />×
+                                {p.jailFreeCards}
                               </span>
                             )}
                             {hasMic && (
@@ -1279,6 +1301,13 @@ function RoomContent() {
                               {t.type === "airport" ? (
                                 <span className="flex h-11 w-14 items-center justify-center rounded-lg bg-[#241c40] border border-white/15 shrink-0">
                                   <Plane className="h-6 w-6 text-sky-300" />
+                                </span>
+                              ) : t.type === "utility" ? (
+                                <span className="flex h-11 w-14 items-center justify-center rounded-lg bg-[#241c40] border border-white/15 shrink-0">
+                                  <UtilityVectorIcon
+                                    name={t.name}
+                                    className="h-6 w-6"
+                                  />
                                 </span>
                               ) : t.image ? (
                                 <img
