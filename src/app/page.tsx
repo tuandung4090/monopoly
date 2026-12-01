@@ -51,11 +51,12 @@ function generateRoomCode(): string {
   return code;
 }
 
-// Khối xúc xắc trắng 3D nổi đặc trưng trên trang chủ
+// Khối xúc xắc Đỏ bóng pha lê 3D nổi bật trên trang chủ
 function HeroDice3D() {
   return (
-    <div className="animate-float-dice relative mx-auto flex h-28 w-28 items-center justify-center select-none">
-      <SingleDie3D value={6} spinCount={0} variant="left" sizePx={82} />
+    <div className="animate-float-dice relative mx-auto flex h-32 w-32 items-center justify-center select-none">
+      <div className="pointer-events-none absolute inset-2 rounded-full bg-red-600/30 blur-2xl" />
+      <SingleDie3D value={6} spinCount={0} variant="left" sizePx={86} />
     </div>
   );
 }

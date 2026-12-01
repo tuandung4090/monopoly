@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Hand, Sparkles, Eye } from "lucide-react";
+import { Eye, Hand, Sparkles } from "lucide-react";
 
 const DOTS_MAP: Record<number, number[]> = {
   1: [4],
@@ -22,7 +22,9 @@ const FACE_ROTATIONS: Record<number, [number, number]> = {
   4: [0, 90],
 };
 
-function CubeFace({
+// ==================== MẶT XÚC XẮC ĐỎ BÓNG PHA LÊ CHẤM TRẮNG (CHUẨN VIDEO TÀI XỈU MD5) ====================
+
+function RubyCubeFace({
   faceValue,
   transform,
   shade = "bright",
@@ -34,16 +36,21 @@ function CubeFace({
   sizePx: number;
 }) {
   const dots = DOTS_MAP[faceValue] || [4];
-  const bgClass =
-    shade === "bright"
-      ? "bg-gradient-to-br from-[#ffffff] via-[#f8f6ff] to-[#ebe5fa]"
-      : shade === "mid"
-      ? "bg-gradient-to-br from-[#eeeaf9] via-[#e0daf2] to-[#d0c8ea]"
-      : "bg-gradient-to-br from-[#dfd9f0] via-[#cdc5e5] to-[#bbb1da]";
 
-  const pipSize = sizePx >= 72 ? "h-3 w-3" : "h-2.5 w-2.5";
-  const singlePipSize = sizePx >= 72 ? "h-4 w-4" : "h-3 w-3";
-  const isRedPip = faceValue === 1 || faceValue === 4;
+  const surfaceBg =
+    shade === "bright"
+      ? "radial-gradient(circle at 28% 24%, #ff4d4d 0%, #e61220 44%, #b30612 84%, #7d020a 100%)"
+      : shade === "mid"
+      ? "radial-gradient(circle at 30% 26%, #ef2330 0%, #c40a17 48%, #8f040e 88%, #630107 100%)"
+      : "radial-gradient(circle at 35% 30%, #d41420 0%, #9e0610 52%, #6d0209 92%, #4a0005 100%)";
+
+  const pipPx =
+    faceValue === 1
+      ? Math.max(10, Math.round(sizePx * 0.24))
+      : Math.max(8, Math.round(sizePx * 0.185));
+
+  const radiusPx = Math.max(10, Math.round(sizePx * 0.22));
+  const padPx = Math.max(6, Math.round(sizePx * 0.14));
 
   return (
     <div
@@ -52,22 +59,36 @@ function CubeFace({
         height: `${sizePx}px`,
         transform,
         backfaceVisibility: "hidden",
+        backgroundImage: surfaceBg,
+        borderRadius: `${radiusPx}px`,
+        padding: `${padPx}px`,
         boxShadow:
-          "inset 0 2px 4px rgba(255,255,255,0.96), inset 0 -3px 6px rgba(90,70,140,0.24)",
+          "inset 0 2px 4px rgba(255,205,205,0.62), inset 0 -3px 7px rgba(55,0,5,0.78), 0 0 1px rgba(255,90,90,0.45)",
       }}
-      className={`absolute inset-0 grid grid-cols-3 grid-rows-3 rounded-[16px] border border-white/85 p-2.5 ${bgClass}`}
+      className="absolute inset-0 grid grid-cols-3 grid-rows-3 overflow-hidden border border-[#ff7b7b]/45"
     >
+      {/* Vệt phản quang kính pha lê chéo trên mặt xúc xắc đỏ */}
+      <div
+        style={{
+          background:
+            "linear-gradient(135deg, rgba(255,255,255,0.42) 0%, rgba(255,255,255,0.08) 32%, transparent 52%)",
+        }}
+        className="pointer-events-none absolute inset-0"
+      />
+
       {Array.from({ length: 9 }).map((_, idx) => (
-        <div key={idx} className="flex items-center justify-center">
+        <div key={idx} className="relative z-10 flex items-center justify-center">
           {dots.includes(idx) && (
             <span
               style={{
+                width: `${pipPx}px`,
+                height: `${pipPx}px`,
+                background:
+                  "radial-gradient(circle at 38% 35%, #ffffff 0%, #f8fafc 68%, #e2e8f0 100%)",
                 boxShadow:
-                  "inset 0 2px 3px rgba(0,0,0,0.72), 0 1px 1px rgba(255,255,255,0.65)",
+                  "inset 0 1.5px 2.5px rgba(95,0,10,0.42), 0 1px 2px rgba(0,0,0,0.45), 0 0 4px rgba(255,255,255,0.35)",
               }}
-              className={`rounded-full ${
-                isRedPip ? "bg-rose-600" : "bg-[#171226]"
-              } ${faceValue === 1 ? singlePipSize : pipSize}`}
+              className="rounded-full"
             />
           )}
         </div>
@@ -83,53 +104,68 @@ interface SingleDie3DProps {
   sizePx?: number;
   isDouble?: boolean;
   rolling?: boolean;
+  viewMode?: "isometric" | "dish";
 }
 
 export function SingleDie3D({
   value,
   spinCount,
   variant,
-  sizePx = 74,
+  sizePx = 68,
   isDouble = false,
   rolling = false,
+  viewMode = "isometric",
 }: SingleDie3DProps) {
   const half = sizePx / 2;
   const [baseRx, baseRy] = FACE_ROTATIONS[value] || [0, 0];
 
   const dir = variant === "left" ? 1 : -1;
-  const rx = baseRx + spinCount * 1080 * dir;
-  const ry = baseRy + spinCount * 720 * -dir;
+  // Khi lộn nhào (rolling): xoay nhiều vòng tốc độ cao trên cả 3 trục giống hệt giây 00:06–00:07!
+  const rx = baseRx + spinCount * 1440 * dir + (rolling ? 520 * dir : 0);
+  const ry = baseRy + spinCount * 1080 * -dir + (rolling ? 380 * -dir : 0);
 
-  const isoTransform =
+  // Góc nằm nghiêng tự nhiên trong lòng đĩa đen (giống hệt 2 viên nằm nghiêng ở giây 00:11–00:15!)
+  const settledTiltZ =
     variant === "left"
-      ? "rotateX(-26deg) rotateY(28deg) rotateZ(-8deg)"
-      : "rotateX(-24deg) rotateY(-30deg) rotateZ(9deg)";
+      ? -28 + ((spinCount * 13) % 15)
+      : 21 - ((spinCount * 11) % 14);
 
-  const animClass = rolling
+  const cameraTransform =
+    viewMode === "dish"
+      ? rolling
+        ? variant === "left"
+          ? "rotateX(-34deg) rotateY(32deg) rotateZ(-18deg)"
+          : "rotateX(30deg) rotateY(-34deg) rotateZ(22deg)"
+        : variant === "left"
+        ? `rotateX(9deg) rotateY(-8deg) rotateZ(${settledTiltZ}deg)`
+        : `rotateX(-8deg) rotateY(9deg) rotateZ(${settledTiltZ}deg)`
+      : variant === "left"
+      ? "rotateX(-25deg) rotateY(28deg) rotateZ(-8deg)"
+      : "rotateX(-23deg) rotateY(-30deg) rotateZ(9deg)";
+
+  const orbitClass = rolling
     ? variant === "left"
-      ? "animate-dice-bounce-left"
-      : "animate-dice-bounce-right"
-    : variant === "left"
-    ? "animate-dice-idle-left"
-    : "animate-dice-idle-right";
+      ? "animate-ruby-orbit-left"
+      : "animate-ruby-orbit-right"
+    : "";
 
   return (
     <div
       style={{
         width: `${sizePx}px`,
         height: `${sizePx}px`,
-        perspective: "750px",
+        perspective: "720px",
       }}
-      className={`relative select-none ${animClass}`}
+      className={`relative select-none ${orbitClass}`}
     >
-      {/* Bóng đổ nảy đàn hồi dưới mặt đĩa */}
+      {/* Bóng đổ đỏ thẫm dưới đáy đĩa đen */}
       <div
-        className={`pointer-events-none absolute -bottom-3.5 left-1/2 h-4 w-[86%] -translate-x-1/2 rounded-full blur-md transition-all duration-300 ${
+        className={`pointer-events-none absolute -bottom-2.5 left-1/2 h-4 w-[88%] -translate-x-1/2 rounded-full blur-md transition-all duration-300 ${
           rolling
-            ? "scale-75 bg-purple-400/40"
+            ? "scale-75 bg-red-600/35"
             : isDouble
-            ? "bg-amber-400/60 scale-110"
-            : "bg-black/70"
+            ? "bg-amber-400/55 scale-110"
+            : "bg-black/90"
         }`}
       />
 
@@ -138,7 +174,8 @@ export function SingleDie3D({
           width: "100%",
           height: "100%",
           transformStyle: "preserve-3d",
-          transform: isoTransform,
+          transform: cameraTransform,
+          transition: "transform 0.55s cubic-bezier(0.2, 0.95, 0.3, 1)",
         }}
       >
         <div
@@ -148,73 +185,74 @@ export function SingleDie3D({
             position: "relative",
             transformStyle: "preserve-3d",
             transform: `rotateX(${rx}deg) rotateY(${ry}deg)`,
-            transition:
-              "transform 0.88s cubic-bezier(0.18, 1.28, 0.3, 1)",
+            transition: rolling
+              ? "transform 1.02s cubic-bezier(0.25, 0.85, 0.35, 1)"
+              : "transform 0.45s cubic-bezier(0.2, 1.15, 0.32, 1)",
           }}
         >
-          {/* Lõi đặc chống hở khe */}
+          {/* Lõi ngọc hồng lựu bên trong chống hở khe cạnh bo tròn */}
           <div
             style={{
-              width: `${sizePx - 6}px`,
-              height: `${sizePx - 6}px`,
-              left: "3px",
-              top: "3px",
+              width: `${sizePx - 5}px`,
+              height: `${sizePx - 5}px`,
+              left: "2.5px",
+              top: "2.5px",
               transform: "translateZ(0px)",
             }}
-            className="absolute rounded-xl bg-[#d8d1ec]"
+            className="absolute rounded-xl bg-[#9e0611]"
           />
           <div
             style={{
-              width: `${sizePx - 6}px`,
-              height: `${sizePx - 6}px`,
-              left: "3px",
-              top: "3px",
+              width: `${sizePx - 5}px`,
+              height: `${sizePx - 5}px`,
+              left: "2.5px",
+              top: "2.5px",
               transform: "rotateY(90deg)",
             }}
-            className="absolute rounded-xl bg-[#cbc3e3]"
+            className="absolute rounded-xl bg-[#85040d]"
           />
           <div
             style={{
-              width: `${sizePx - 6}px`,
-              height: `${sizePx - 6}px`,
-              left: "3px",
-              top: "3px",
+              width: `${sizePx - 5}px`,
+              height: `${sizePx - 5}px`,
+              left: "2.5px",
+              top: "2.5px",
               transform: "rotateX(90deg)",
             }}
-            className="absolute rounded-xl bg-[#e4dff5]"
+            className="absolute rounded-xl bg-[#b40814]"
           />
 
-          <CubeFace
+          <RubyCubeFace
             faceValue={1}
             sizePx={sizePx}
             shade="bright"
             transform={`translateZ(${half}px)`}
           />
-          <CubeFace
+          <RubyCubeFace
             faceValue={6}
             sizePx={sizePx}
             shade="bright"
             transform={`rotateY(180deg) translateZ(${half}px)`}
           />
-          <CubeFace
+          <RubyCubeFace
             faceValue={2}
             sizePx={sizePx}
             shade="mid"
             transform={`rotateX(90deg) translateZ(${half}px)`}
           />
-          <CubeFace
+          <RubyCubeFace
             faceValue={5}
             sizePx={sizePx}
             shade="dark"
             transform={`rotateX(-90deg) translateZ(${half}px)`}
           />
-          <CubeFace
+          <RubyCubeFace
             faceValue={3}
             sizePx={sizePx}
             shade="mid"
             transform={`rotateY(90deg) translateZ(${half}px)`}
           />
-          <CubeFace
+          <RubyCubeFace
             faceValue={4}
             sizePx={sizePx}
             shade="dark"
@@ -231,7 +269,8 @@ export default function DicePair3D({
   spinCount,
   rolling = false,
   isDouble = false,
-  sizePx = 74,
+  sizePx = 68,
+  viewMode = "isometric",
   onClick,
 }: {
   dice: [number, number];
@@ -239,21 +278,16 @@ export default function DicePair3D({
   rolling?: boolean;
   isDouble?: boolean;
   sizePx?: number;
+  viewMode?: "isometric" | "dish";
   onClick?: () => void;
 }) {
   return (
     <div
       onClick={onClick}
-      className={`relative inline-flex items-center justify-center gap-5 sm:gap-6 py-2 ${
-        onClick ? "cursor-pointer group" : ""
-      }`}
+      className={`relative inline-flex items-center justify-center ${
+        viewMode === "dish" ? "gap-3.5" : "gap-5 sm:gap-6 py-2"
+      } ${onClick ? "cursor-pointer group" : ""}`}
     >
-      {isDouble && !rolling && (
-        <div className="pointer-events-none absolute inset-0 -m-3 rounded-full bg-amber-400/20 blur-xl animate-pulse" />
-      )}
-      {rolling && (
-        <div className="pointer-events-none absolute inset-0 -m-2 rounded-full border-2 border-purple-400/50 animate-ping" />
-      )}
       <SingleDie3D
         value={dice[0]}
         spinCount={spinCount}
@@ -261,6 +295,7 @@ export default function DicePair3D({
         sizePx={sizePx}
         rolling={rolling}
         isDouble={isDouble}
+        viewMode={viewMode}
       />
       <SingleDie3D
         value={dice[1]}
@@ -269,48 +304,104 @@ export default function DicePair3D({
         sizePx={sizePx}
         rolling={rolling}
         isDouble={isDouble}
+        viewMode={viewMode}
       />
     </div>
   );
 }
 
-// ==================== ĐĨA & BÁT ÚP XÚC XẮC ("XIN MỜI NẶN!") ====================
+// ==================== HOA VĂN VÀNG ĐỒNG TÂM CHO ĐĨA ĐEN & BÁT SỨ TRẮNG ====================
+
+function GoldenMeanderRing({
+  size = 200,
+  radius = 90,
+  stroke = "#d4a84b",
+  strokeWidth = 5,
+  dash = "6 4",
+}: {
+  size?: number;
+  radius?: number;
+  stroke?: string;
+  strokeWidth?: number;
+  dash?: string;
+}) {
+  const half = size / 2;
+  return (
+    <svg
+      viewBox={`0 0 ${size} ${size}`}
+      className="pointer-events-none absolute inset-0 h-full w-full"
+    >
+      <circle
+        cx={half}
+        cy={half}
+        r={radius + 4}
+        fill="none"
+        stroke={stroke}
+        strokeOpacity="0.55"
+        strokeWidth="1.2"
+      />
+      <circle
+        cx={half}
+        cy={half}
+        r={radius}
+        fill="none"
+        stroke={stroke}
+        strokeOpacity="0.85"
+        strokeWidth={strokeWidth}
+        strokeDasharray={dash}
+      />
+      <circle
+        cx={half}
+        cy={half}
+        r={radius - 4}
+        fill="none"
+        stroke={stroke}
+        strokeOpacity="0.55"
+        strokeWidth="1.2"
+      />
+    </svg>
+  );
+}
+
+// ==================== ĐĨA ĐEN VIỀN VÀNG + XÚC XẮC ĐỎ PHA LÊ + BÁT SỨ TRẮNG NGÀ (CHUẨN VIDEO 00:06 → 00:13) ====================
+
+export type BowlStage = "open" | "tumbling" | "dropping" | "covered" | "sliding_open";
 
 interface DiceBowlArenaProps {
   dice: [number, number];
   spinCount: number;
-  rolling: boolean;
-  bowlShaking: boolean;
-  isSqueezePhase: boolean;
+  bowlStage: BowlStage;
   canSqueeze: boolean;
   rollerName?: string;
   isDouble?: boolean;
+  justRevealed?: boolean;
   autoOpenBowl: boolean;
   onToggleAutoOpen: () => void;
   onRollClick?: () => void;
-  onRevealBowl?: () => void;
+  onManualOpenComplete?: () => void;
 }
 
 export function DiceBowlArena({
   dice,
   spinCount,
-  rolling,
-  bowlShaking,
-  isSqueezePhase,
+  bowlStage,
   canSqueeze,
   rollerName,
   isDouble = false,
+  justRevealed = false,
   autoOpenBowl,
   onToggleAutoOpen,
   onRollClick,
-  onRevealBowl,
+  onManualOpenComplete,
 }: DiceBowlArenaProps) {
   const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({
     x: 0,
     y: 0,
   });
   const [isDragging, setIsDragging] = useState(false);
-  const [flyingOpen, setFlyingOpen] = useState(false);
+  const [localSlidingAway, setLocalSlidingAway] = useState(false);
+  const [scrambleDice, setScrambleDice] = useState<[number, number]>([3, 5]);
+
   const dragStartRef = useRef<{
     pointerX: number;
     pointerY: number;
@@ -318,33 +409,52 @@ export function DiceBowlArena({
     baseY: number;
   } | null>(null);
 
-  // Reset vị trí bát mỗi khi bước vào pha nặn bát mới hoặc lắc bát mới
+  // Trong lúc 2 viên xúc xắc đỏ đang lộn nhào chưa đậy bát (giây 00:06–00:07), đảo mặt liên tục để kịch tính & không lộ trước kết quả!
   useEffect(() => {
-    if (bowlShaking || isSqueezePhase) {
+    if (bowlStage !== "tumbling") return;
+    const interval = setInterval(() => {
+      setScrambleDice([
+        Math.floor(Math.random() * 6) + 1,
+        Math.floor(Math.random() * 6) + 1,
+      ]);
+    }, 95);
+    return () => clearInterval(interval);
+  }, [bowlStage]);
+
+  // Reset vị trí kéo bát mỗi khi bắt đầu chu kỳ tung mới hoặc vừa đậy bát
+  useEffect(() => {
+    if (bowlStage === "tumbling" || bowlStage === "dropping") {
       const t = setTimeout(() => {
         setDragOffset({ x: 0, y: 0 });
         setIsDragging(false);
-        setFlyingOpen(false);
+        setLocalSlidingAway(false);
       }, 0);
       return () => clearTimeout(t);
     }
-  }, [bowlShaking, isSqueezePhase, spinCount]);
+  }, [bowlStage, spinCount]);
 
-  const showBowl = bowlShaking || isSqueezePhase || flyingOpen;
+  const isTumbling = bowlStage === "tumbling";
+  const showPorcelainBowl =
+    bowlStage === "dropping" ||
+    bowlStage === "covered" ||
+    bowlStage === "sliding_open" ||
+    localSlidingAway;
 
-  const triggerOpenBowl = () => {
-    if (flyingOpen) return;
-    setFlyingOpen(true);
+  const displayedDice: [number, number] = isTumbling ? scrambleDice : dice;
+
+  const triggerSlideOpenBowl = () => {
+    if (localSlidingAway) return;
+    setLocalSlidingAway(true);
     setIsDragging(false);
     setTimeout(() => {
-      setFlyingOpen(false);
+      setLocalSlidingAway(false);
       setDragOffset({ x: 0, y: 0 });
-      onRevealBowl?.();
-    }, 320);
+      onManualOpenComplete?.();
+    }, 460);
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!isSqueezePhase || !canSqueeze || bowlShaking || flyingOpen) return;
+    if (bowlStage !== "covered" || !canSqueeze || localSlidingAway) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     setIsDragging(true);
     dragStartRef.current = {
@@ -357,15 +467,16 @@ export function DiceBowlArena({
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!isDragging || !dragStartRef.current) return;
-    const nx = dragStartRef.current.baseX + (e.clientX - dragStartRef.current.pointerX);
-    const ny = dragStartRef.current.baseY + (e.clientY - dragStartRef.current.pointerY);
+    const nx =
+      dragStartRef.current.baseX + (e.clientX - dragStartRef.current.pointerX);
+    const ny =
+      dragStartRef.current.baseY + (e.clientY - dragStartRef.current.pointerY);
     setDragOffset({ x: nx, y: ny });
 
-    const dist = Math.hypot(nx, ny);
-    // Kéo bát lệch quá 125px thì tự tung bát mở hẳn và cho quân cờ nhảy!
-    if (dist >= 125) {
+    // Kéo bát sứ trượt qua ngưỡng 112px (giống giây 00:11 trong video) -> bát trượt mở hẳn!
+    if (Math.hypot(nx, ny) >= 112) {
       dragStartRef.current = null;
-      triggerOpenBowl();
+      triggerSlideOpenBowl();
     }
   };
 
@@ -374,142 +485,180 @@ export function DiceBowlArena({
     dragStartRef.current = null;
   };
 
-  const dragDistance = Math.hypot(dragOffset.x, dragOffset.y);
+  const dragDist = Math.hypot(dragOffset.x, dragOffset.y);
 
   return (
     <div className="flex flex-col items-center space-y-2 select-none">
-      {/* Công tắc Bật/Tắt Tự mở bát hoặc Nặn bát thủ công */}
-      <div className="flex items-center gap-2 rounded-full border border-white/10 bg-[#1c1532]/90 px-3 py-1 text-[11px] shadow">
-        <span className="text-gray-300 font-medium">Chế độ bát:</span>
+      {/* Công tắc Tự mở bát / Mở bát thủ công (Nặn) */}
+      <div className="flex items-center gap-2 rounded-full border border-amber-400/25 bg-[#18122b]/95 px-3 py-1 text-[11px] shadow-md">
+        <span className="text-gray-300 font-medium">Chế độ mở bát:</span>
         <button
           type="button"
           onClick={onToggleAutoOpen}
           className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-extrabold transition ${
             autoOpenBowl
-              ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400/40"
-              : "bg-amber-400 text-[#140e24] shadow-[0_0_14px_rgba(251,191,36,0.45)]"
+              ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400/45"
+              : "bg-gradient-to-r from-amber-300 to-amber-500 text-[#1a1026] shadow-[0_0_14px_rgba(251,191,36,0.5)]"
           }`}
         >
           {autoOpenBowl ? (
             <>⚡ Tự mở bát</>
           ) : (
             <>
-              <Hand className="h-3 w-3" /> Mở bát thủ công (Nặn)
+              <Hand className="h-3 w-3" /> Nặn bát thủ công
             </>
           )}
         </button>
       </div>
 
-      {/* ĐĨA SỨ VIỀN VÀNG + 2 XÚC XẮC 3D NẢY BÊN TRONG + BÁT ÚP KÉO NẶN */}
-      <div className="relative flex h-[178px] w-[236px] items-center justify-center">
-        {/* Đĩa ngọc viền hoàng kim */}
-        <div
-          style={{
-            boxShadow:
-              "0 16px 38px rgba(0,0,0,0.75), inset 0 3px 10px rgba(255,255,255,0.18), inset 0 -6px 16px rgba(0,0,0,0.65)",
-          }}
-          className={`absolute inset-2 rounded-full border-[3px] border-amber-400/65 bg-[radial-gradient(circle_at_50%_42%,#2e2352_0%,#1c1433_65%,#110b22_100%)] transition-transform ${
-            bowlShaking ? "animate-bowl-shake" : ""
-          }`}
-        >
-          {/* Hoa văn lòng đĩa */}
-          <div className="pointer-events-none absolute inset-3 rounded-full border border-amber-300/20" />
-          <div className="pointer-events-none absolute inset-6 rounded-full border border-dashed border-purple-300/15" />
-        </div>
-
-        {/* Huy hiệu ĐÔI! khi đã mở bát */}
-        {isDouble && !showBowl && !rolling && (
-          <div className="absolute -top-2 left-1/2 z-30 -translate-x-1/2 flex items-center gap-1 whitespace-nowrap rounded-full bg-gradient-to-r from-amber-400 to-orange-500 px-3 py-0.5 text-[10px] font-black uppercase text-black shadow-lg animate-bounce">
-            <Sparkles className="h-3 w-3" /> ĐÔI! ({dice[0]}-{dice[1]})
-          </div>
+      {/* KHUNG TRÒN ĐĨA ĐEN SÂU VIỀN VÀNG + 2 XÚC XẮC ĐỎ BÓNG + BÁT SỨ TRẮNG NGÀ HOA VĂN VÀNG */}
+      <div className="relative flex h-[206px] w-[206px] items-center justify-center">
+        {/* Vòng hào quang vàng bừng nổ khi vừa mở bát (chuẩn giây 00:12) */}
+        {justRevealed && (
+          <div className="pointer-events-none absolute inset-1 rounded-full border-4 border-amber-300/85 shadow-[0_0_40px_rgba(251,191,36,0.8)] animate-dish-golden-burst" />
         )}
 
-        {/* Cặp xúc xắc 3D nằm thật bên trong lòng đĩa (kéo hé bát là thấy nút thật!) */}
-        <div className="relative z-10">
-          <DicePair3D
-            dice={dice}
-            spinCount={spinCount}
-            rolling={rolling}
-            isDouble={isDouble && !showBowl}
-            sizePx={68}
-            onClick={!showBowl ? onRollClick : undefined}
+        {/* 1. LÒNG ĐĨA ĐEN NHUNG SÂU VIỀN VÀNG ĐỒNG (CHUẨN VIDEO 00:06 & 00:11–00:15) */}
+        <div
+          onClick={!showPorcelainBowl && !isTumbling ? onRollClick : undefined}
+          style={{
+            background:
+              "radial-gradient(circle at 50% 45%, #1d1d24 0%, #0b0b0f 60%, #020204 100%)",
+            boxShadow:
+              "0 18px 42px rgba(0,0,0,0.88), 0 0 0 4px #b8892d, 0 0 0 7px #3b2a10, inset 0 12px 28px rgba(0,0,0,0.96), inset 0 0 12px rgba(251,191,36,0.22)",
+          }}
+          className={`relative flex h-[188px] w-[188px] items-center justify-center rounded-full border-2 border-[#f8dc88] ${
+            onRollClick && !showPorcelainBowl && !isTumbling
+              ? "cursor-pointer hover:brightness-110"
+              : ""
+          }`}
+        >
+          {/* Vòng hoa văn Vạn Tự vàng đồng chạy quanh vành đĩa đen */}
+          <GoldenMeanderRing
+            size={188}
+            radius={84}
+            stroke="#e8c162"
+            strokeWidth={4}
+            dash="5 3.5"
           />
+
+          {/* Huy hiệu tổng điểm & ĐÔI khi bát đang mở */}
+          {!showPorcelainBowl && !isTumbling && isDouble && (
+            <div className="pointer-events-none absolute -top-3 left-1/2 z-30 -translate-x-1/2 flex items-center gap-1 whitespace-nowrap rounded-full bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 px-3 py-0.5 text-[10px] font-black uppercase text-black shadow-lg animate-bounce">
+              <Sparkles className="h-3 w-3" /> ĐÔI {dice[0]}-{dice[1]}!
+            </div>
+          )}
+
+          {/* 2. HAI CỤC XÚC XẮC ĐỎ BÓNG PHA LÊ CHẤM TRẮNG TRONG LÒNG ĐĨA ĐEN */}
+          <div className="relative z-10">
+            <DicePair3D
+              dice={displayedDice}
+              spinCount={spinCount}
+              rolling={isTumbling}
+              isDouble={isDouble && !showPorcelainBowl}
+              sizePx={58}
+              viewMode="dish"
+            />
+          </div>
         </div>
 
-        {/* CHIẾC BÁT ÚP LÊN ĐĨA — CÓ THỂ NẮM KÉO TỪ TỪ ĐỂ NẶN XÚC XẮC */}
-        {showBowl && (
+        {/* 3. CHIẾC BÁT SỨ TRẮNG NGÀ HOA VĂN VÀNG CỔ ĐIỂN (CHUẨN VIDEO 00:08 → 00:11) */}
+        {showPorcelainBowl && (
           <div
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
-            style={{
-              transform:
-                !bowlShaking && !flyingOpen
-                  ? `translate(${dragOffset.x}px, ${dragOffset.y}px) rotate(${
-                      dragOffset.x * 0.08
-                    }deg)`
-                  : undefined,
-              touchAction: "none",
-              boxShadow:
-                "0 18px 36px rgba(0,0,0,0.85), inset 0 8px 20px rgba(255,245,200,0.35), inset 0 -12px 24px rgba(15,10,35,0.85)",
-            }}
-            className={`absolute inset-1.5 z-30 flex flex-col items-center justify-center rounded-full border-[3.5px] border-amber-300/90 bg-[radial-gradient(circle_at_38%_30%,#5b3fd1_0%,#331f7a_52%,#190e42_92%)] ${
-              bowlShaking
-                ? "animate-bowl-shake"
-                : flyingOpen
-                ? "animate-bowl-fly-open pointer-events-none"
+            style={
+              {
+                "--bowl-x": `${dragOffset.x}px`,
+                "--bowl-y": `${dragOffset.y}px`,
+                transform:
+                  bowlStage === "covered" && !localSlidingAway
+                    ? `translate(${dragOffset.x}px, ${dragOffset.y}px)`
+                    : undefined,
+                touchAction: "none",
+                background:
+                  "radial-gradient(circle at 38% 34%, #ffffff 0%, #fcfaf2 36%, #eee6d2 68%, #d6cab0 89%, #b09d78 100%)",
+                boxShadow:
+                  "0 20px 38px rgba(0,0,0,0.9), 0 4px 12px rgba(0,0,0,0.65), inset 0 6px 16px rgba(255,255,255,0.95), inset 0 -10px 22px rgba(135,112,70,0.48)",
+              } as React.CSSProperties
+            }
+            className={`absolute z-30 flex h-[192px] w-[192px] flex-col items-center justify-center rounded-full border-[3px] border-[#dfbe70] ${
+              bowlStage === "dropping"
+                ? "animate-porcelain-drop pointer-events-none"
+                : bowlStage === "sliding_open" || localSlidingAway
+                ? "animate-porcelain-slide-open pointer-events-none"
                 : canSqueeze
                 ? isDragging
                   ? "cursor-grabbing"
-                  : "cursor-grab transition-transform duration-150"
+                  : "cursor-grab transition-transform duration-100"
                 : ""
             }`}
           >
-            {/* Vòng hoa văn vàng quanh thân bát */}
-            <div className="pointer-events-none absolute inset-2.5 rounded-full border-2 border-amber-300/35" />
-            <div className="pointer-events-none absolute inset-6 rounded-full border border-amber-200/20" />
+            {/* Vòng hoa văn gấm vàng đồng tâm giữa thân bát sứ trắng (y hệt giây 00:09–00:11!) */}
+            <GoldenMeanderRing
+              size={192}
+              radius={64}
+              stroke="#c59a3d"
+              strokeWidth={6}
+              dash="4.5 3"
+            />
+            <GoldenMeanderRing
+              size={192}
+              radius={87}
+              stroke="#d4ac54"
+              strokeWidth={2}
+              dash="3 3"
+            />
 
-            {/* Núm cầm đỉnh bát bằng vàng rực */}
+            {/* Trôn bát sứ tròn nổi ở chính tâm chiếc bát trắng */}
             <div
               style={{
+                background:
+                  "radial-gradient(circle at 40% 36%, #ffffff 0%, #f7f3e6 65%, #e3dac3 100%)",
                 boxShadow:
-                  "0 4px 14px rgba(0,0,0,0.7), inset 0 2px 5px rgba(255,255,255,0.85)",
+                  "0 4px 10px rgba(120,96,50,0.32), inset 0 2px 4px rgba(255,255,255,0.98), inset 0 -2px 5px rgba(155,130,80,0.35)",
               }}
-              className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-amber-100 bg-gradient-to-br from-amber-300 via-amber-400 to-amber-600 text-xs font-black text-[#1a102e]"
+              className="relative z-10 flex h-[92px] w-[92px] flex-col items-center justify-center rounded-full border-2 border-[#d8b76a]/75 px-2 text-center"
             >
-              P35
-            </div>
-
-            {/* Chữ "XIN MỜI NẶN!" nổi bật trên mặt bát */}
-            {!bowlShaking && isSqueezePhase && (
-              <div className="mt-2 flex flex-col items-center">
-                <span className="rounded-full bg-amber-400 px-3 py-0.5 text-[11px] font-black uppercase tracking-wide text-[#140d26] shadow-lg animate-pulse">
-                  {canSqueeze
-                    ? "✨ XIN MỜI NẶN! ✨"
-                    : `⏳ ${rollerName || "Người chơi"} đang nặn...`}
-                </span>
-                {canSqueeze && (
-                  <span className="mt-1 text-[10px] font-semibold text-amber-100/90 drop-shadow">
-                    {dragDistance > 12
-                      ? "Kéo thêm chút nữa để mở hẳn..."
-                      : "Giữ chuột kéo bát từ từ để soi nút"}
+              {bowlStage === "covered" && !localSlidingAway ? (
+                canSqueeze ? (
+                  <>
+                    <span className="text-[11px] font-black uppercase tracking-tight text-[#8c520a] drop-shadow-[0_1px_0_rgba(255,255,255,0.9)]">
+                      Xin mời nặn!
+                    </span>
+                    <span className="mt-0.5 text-[8.5px] font-bold leading-tight text-[#6e5633]">
+                      {dragDist > 10
+                        ? "Kéo thêm để mở..."
+                        : "Giữ & kéo trượt bát"}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-[9.5px] font-extrabold leading-tight text-[#7c5318]">
+                    ⏳ {rollerName || "Người chơi"}
+                    <br />
+                    đang nặn bát...
                   </span>
-                )}
-              </div>
-            )}
+                )
+              ) : (
+                <span className="text-xs font-black tracking-widest text-[#b38736]/80">
+                  P35
+                </span>
+              )}
+            </div>
           </div>
         )}
       </div>
 
-      {/* Nút Mở Bát Nhanh (dành cho ai đang nặn muốn lật luôn) */}
-      {isSqueezePhase && !bowlShaking && canSqueeze && (
+      {/* Nút Mở Bát Nhanh khi đang ở pha nặn thủ công */}
+      {bowlStage === "covered" && !localSlidingAway && canSqueeze && (
         <button
           type="button"
-          onClick={triggerOpenBowl}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 px-4 py-1.5 text-xs font-black text-[#160f29] shadow-lg hover:brightness-110 active:scale-95 transition"
+          onClick={triggerSlideOpenBowl}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-300 via-amber-400 to-orange-400 px-4 py-1.5 text-xs font-black text-[#1a1026] shadow-lg hover:brightness-110 active:scale-95 transition"
         >
-          <Eye className="h-3.5 w-3.5" /> Mở bát ngay!
+          <Eye className="h-3.5 w-3.5" /> Mở bát ngay
         </button>
       )}
     </div>

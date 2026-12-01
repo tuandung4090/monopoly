@@ -28,7 +28,7 @@ class SoundManager {
     if (this.noiseBuffer && this.noiseBuffer.sampleRate === ctx.sampleRate) {
       return this.noiseBuffer;
     }
-    const bufferSize = Math.floor(ctx.sampleRate * 0.2);
+    const bufferSize = Math.floor(ctx.sampleRate * 0.25);
     const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < bufferSize; i++) {
@@ -38,6 +38,7 @@ class SoundManager {
     return buffer;
   }
 
+  // Tiếng va chạm giòn đanh của 2 viên xúc xắc nhựa pha lê đỏ (giống giây 00:06–00:07 trong video)
   private diceClack(delay: number, intensity = 1, pitchShift = 1) {
     const ctx = this.getCtx();
     if (!ctx) return;
@@ -50,34 +51,35 @@ class SoundManager {
       const filter = ctx.createBiquadFilter();
       filter.type = "bandpass";
       filter.frequency.setValueAtTime(
-        (1900 + Math.random() * 1100) * pitchShift,
+        (2400 + Math.random() * 1400) * pitchShift,
         t
       );
-      filter.Q.setValueAtTime(3.4, t);
+      filter.Q.setValueAtTime(4.2, t);
 
       const nGain = ctx.createGain();
-      nGain.gain.setValueAtTime(0.24 * intensity, t);
-      nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.038);
+      nGain.gain.setValueAtTime(0.28 * intensity, t);
+      nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.032);
 
       noise.connect(filter);
       filter.connect(nGain);
       nGain.connect(ctx.destination);
       noise.start(t);
-      noise.stop(t + 0.042);
+      noise.stop(t + 0.036);
 
+      // Cộng hưởng thân nhựa đặc của cục xúc xắc
       const osc = ctx.createOscillator();
       const oGain = ctx.createGain();
       osc.type = "triangle";
-      osc.frequency.setValueAtTime((340 + Math.random() * 160) * pitchShift, t);
-      osc.frequency.exponentialRampToValueAtTime(98, t + 0.045);
+      osc.frequency.setValueAtTime((520 + Math.random() * 260) * pitchShift, t);
+      osc.frequency.exponentialRampToValueAtTime(140, t + 0.038);
 
-      oGain.gain.setValueAtTime(0.15 * intensity, t);
-      oGain.gain.exponentialRampToValueAtTime(0.001, t + 0.048);
+      oGain.gain.setValueAtTime(0.16 * intensity, t);
+      oGain.gain.exponentialRampToValueAtTime(0.001, t + 0.042);
 
       osc.connect(oGain);
       oGain.connect(ctx.destination);
       osc.start(t);
-      osc.stop(t + 0.05);
+      osc.stop(t + 0.045);
     } catch {}
   }
 
@@ -129,36 +131,55 @@ class SoundManager {
     } catch {}
   }
 
-  private playRealisticDiceRoll(isDouble = false) {
-    const shakeTimes = [0, 0.045, 0.09, 0.135, 0.185, 0.24, 0.3, 0.365];
-    shakeTimes.forEach((t, i) => {
-      this.diceClack(t, 0.7 + (i % 2) * 0.25, 1.18);
+  // Tiếng 2 viên xúc xắc đỏ lộn nhào dồn dập ~1 giây trong lòng đĩa đen (chuẩn giây 00:06–00:07)
+  playBowlShake() {
+    if (this.muted) return;
+    const clacks = [
+      0, 0.042, 0.085, 0.128, 0.172, 0.218, 0.265, 0.315, 0.368, 0.422, 0.48,
+      0.542, 0.608, 0.68, 0.758, 0.842, 0.93,
+    ];
+    clacks.forEach((t, idx) => {
+      const fade = idx > 12 ? 0.85 - (idx - 12) * 0.12 : 0.95;
+      this.diceClack(t, Math.max(0.4, fade), 1.05 + ((idx * 7) % 5) * 0.07);
     });
-    this.diceClack(0.43, 1.0, 0.92);
-    this.diceClack(0.51, 0.72, 0.98);
-    this.diceClack(0.58, 0.45, 1.05);
+  }
+
+  // Tiếng bát sứ trắng ngà chụp "cộp" khít xuống viền đĩa vàng (chuẩn giây 00:08)
+  playBowlCover() {
+    if (this.muted) return;
+    this.diceClack(0, 0.75, 0.72);
+    this.beep(235, 0.085, "triangle", 0, 0.16);
+    this.beep(1320, 0.045, "sine", 0.008, 0.07);
+  }
+
+  // Âm thanh mở bát kịch tính hào hùng (chuẩn giây 00:12 trong video!)
+  playBowlOpen(isDouble = false) {
+    if (this.muted) return;
+    // Tiếng trầm mở màn + hợp âm chiến thắng vang sáng
+    this.beep(130.81, 0.38, "triangle", 0, 0.16);
+    this.beep(261.63, 0.34, "sawtooth", 0.02, 0.06);
+    this.beep(523.25, 0.32, "triangle", 0.03, 0.13);
+    this.beep(659.25, 0.36, "sine", 0.07, 0.13);
+    this.beep(783.99, 0.42, "triangle", 0.11, 0.14);
+    this.beep(1046.5, 0.48, "sine", 0.15, 0.14);
 
     if (isDouble) {
-      [587, 784, 988, 1175, 1568].forEach((f, idx) => {
-        this.beep(f, 0.18, "triangle", 0.52 + idx * 0.06, 0.13);
+      [1174.66, 1318.51, 1567.98].forEach((f, idx) => {
+        this.beep(f, 0.28, "triangle", 0.2 + idx * 0.065, 0.14);
       });
     }
   }
 
-  // Tiếng xóc đĩa / lắc bát sứ giòn rã
-  playBowlShake() {
-    if (this.muted) return;
-    const clacks = [0, 0.05, 0.1, 0.15, 0.21, 0.27, 0.33, 0.4, 0.48, 0.56];
-    clacks.forEach((t, idx) => {
-      this.diceClack(t, 0.8 + (idx % 3) * 0.15, 1.25 + (idx % 2) * 0.12);
+  private playRealisticDiceRoll(isDouble = false) {
+    const shakeTimes = [0, 0.05, 0.1, 0.155, 0.215, 0.28, 0.35];
+    shakeTimes.forEach((t, i) => {
+      this.diceClack(t, 0.7 + (i % 2) * 0.2, 1.12);
     });
-  }
-
-  // Tiếng mở bát sáng gọn
-  playBowlOpen() {
-    if (this.muted) return;
-    this.beep(520, 0.08, "sine", 0, 0.12);
-    this.beep(880, 0.16, "triangle", 0.05, 0.14);
+    if (isDouble) {
+      [587, 784, 988, 1175, 1568].forEach((f, idx) => {
+        this.beep(f, 0.18, "triangle", 0.38 + idx * 0.06, 0.13);
+      });
+    }
   }
 
   playStep(stepIndex = 0) {

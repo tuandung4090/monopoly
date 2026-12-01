@@ -165,7 +165,12 @@ function RoomContent() {
         if (gs) {
           const sig = `${gs.logs?.[0]?.id || ""}_${gs.currentPlayerIndex}_${gs.turnPhase}`;
           if (sig !== lastStateSigRef.current) {
-            if (lastStateSigRef.current !== null && gs.lastEvent) {
+            if (
+              lastStateSigRef.current !== null &&
+              gs.lastEvent &&
+              gs.lastEvent !== "dice" &&
+              gs.lastEvent !== "double"
+            ) {
               sound.play(gs.lastEvent);
             }
             lastStateSigRef.current = sig;
@@ -189,7 +194,7 @@ function RoomContent() {
     if (!gs || gs.phase !== "playing") return;
 
     const delayMs =
-      gs.turnPhase === "action" || gs.turnPhase === "end" ? 1750 : 1250;
+      gs.turnPhase === "action" || gs.turnPhase === "end" ? 2400 : 1250;
 
     const timer = setTimeout(() => {
       const next = stepBotActions(gs);

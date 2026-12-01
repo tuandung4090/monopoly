@@ -13,7 +13,7 @@ import {
   ownsFullGroup,
 } from "@/engine/gameEngine";
 import PlayerAvatar from "./PlayerAvatar";
-import DicePair3D, { DiceBowlArena } from "./Dice3D";
+import DicePair3D, { BowlStage, DiceBowlArena } from "./Dice3D";
 import {
   Check,
   Clock,
@@ -204,8 +204,8 @@ export default function Board({
   canControl = true,
 }: BoardProps) {
   const [diceSpinCount, setDiceSpinCount] = useState(0);
-  const [diceRolling, setDiceRolling] = useState(false);
-  const [bowlShaking, setBowlShaking] = useState(false);
+  const [bowlStage, setBowlStage] = useState<BowlStage>("open");
+  const [justRevealed, setJustRevealed] = useState(false);
   const [autoOpenBowl, setAutoOpenBowl] = useState(true);
   const [animPositions, setAnimPositions] = useState<Record<string, number>>({});
   const [hoppingPlayerId, setHoppingPlayerId] = useState<string | null>(null);
@@ -216,6 +216,8 @@ export default function Board({
   const prevLogIdRef = useRef<string | null>(null);
   const prevMoveIdRef = useRef<string | null>(null);
   const prevPurchaseIdRef = useRef<string | null>(null);
+  const prevTurnPhaseRef = useRef<string | null>(null);
+  const localRollActiveRef = useRef(false);
 
   const totalTiles = map.tiles.length;
   const perSide = Math.max(2, Math.round(totalTiles / 4));
@@ -254,39 +256,100 @@ export default function Board({
     };
   }, [gameState]);
 
-  // Xoay & lắc bát xúc xắc mỗi khi có lần đổ mới
+  // Đồng bộ bát sứ khi tải lại trang giữa lúc đang chờ nặn bát hoặc khi người khác vừa mở bát xong
   const newestLogId = gameState?.logs?.[0]?.id || null;
   const lastEvent = gameState?.lastEvent || null;
   const turnPhase = gameState?.turnPhase || null;
+
+  useEffect(() => {
+    const prevPhase = prevTurnPhaseRef.current;
+    prevTurnPhaseRef.current = turnPhase;
+
+    if (
+      prevPhase === null &&
+      turnPhase === "squeeze" &&
+      !localRollActiveRef.current
+    ) {
+      const t = setTimeout(() => setBowlStage("covered"), 0);
+      return () => clearTimeout(t);
+    }
+
+    if (
+      prevPhase === "squeeze" &&
+      turnPhase &&
+      turnPhase !== "squeeze" &&
+      !localRollActiveRef.current
+    ) {
+      const t1 = setTimeout(() => {
+        setBowlStage("sliding_open");
+        sound.playBowlOpen(lastEvent === "double");
+      }, 0);
+      const t2 = setTimeout(() => {
+        setBowlStage("open");
+        setJustRevealed(true);
+      }, 460);
+      const t3 = setTimeout(() => setJustRevealed(false), 1350);
+      return () => {
+        clearTimeout(t1);
+        clearTimeout(t2);
+        clearTimeout(t3);
+      };
+    }
+  }, [turnPhase, lastEvent]);
+
+  // Hiệu ứng lộn nhào + úp bát sứ trắng khi Bot hoặc người chơi khác trong bàn tung xúc xắc
   useEffect(() => {
     if (!newestLogId || newestLogId === prevLogIdRef.current) return;
     const isInitialMount = prevLogIdRef.current === null;
     prevLogIdRef.current = newestLogId;
-    if (isInitialMount) return;
+    if (isInitialMount || localRollActiveRef.current) return;
 
     if (lastEvent === "dice" || lastEvent === "double") {
-      const startSpin = setTimeout(() => {
-        setDiceSpinCount((c) => c + 1);
-        setDiceRolling(true);
-        if (turnPhase === "squeeze") {
-          setBowlShaking(true);
-        }
-      }, 0);
-      const stopShake = setTimeout(() => {
-        setBowlShaking(false);
-      }, 640);
-      const stopSpin = setTimeout(() => {
-        setDiceRolling(false);
-      }, 900);
-      return () => {
-        clearTimeout(startSpin);
-        clearTimeout(stopShake);
-        clearTimeout(stopSpin);
-      };
+      const timers: ReturnType<typeof setTimeout>[] = [];
+      timers.push(
+        setTimeout(() => {
+          setDiceSpinCount((c) => c + 1);
+          setJustRevealed(false);
+          setBowlStage("tumbling");
+          sound.playBowlShake();
+        }, 0)
+      );
+
+      if (turnPhase === "squeeze") {
+        timers.push(
+          setTimeout(() => {
+            sound.playBowlCover();
+            setBowlStage("dropping");
+          }, 760)
+        );
+        timers.push(setTimeout(() => setBowlStage("covered"), 980));
+      } else {
+        timers.push(
+          setTimeout(() => {
+            sound.playBowlCover();
+            setBowlStage("dropping");
+          }, 680)
+        );
+        timers.push(
+          setTimeout(() => {
+            setBowlStage("sliding_open");
+            sound.playBowlOpen(lastEvent === "double");
+          }, 920)
+        );
+        timers.push(
+          setTimeout(() => {
+            setBowlStage("open");
+            setJustRevealed(true);
+          }, 1360)
+        );
+        timers.push(setTimeout(() => setJustRevealed(false), 2200));
+      }
+
+      return () => timers.forEach((tm) => clearTimeout(tm));
     }
   }, [newestLogId, lastEvent, turnPhase]);
 
-  // Hiệu ứng Quân cờ nhảy từng ô một (CHỈ bắt đầu nhảy sau khi đã mở bát!)
+  // Hiệu ứng Quân cờ nhảy từng ô một (CHỈ bắt đầu nhảy sau khi bát sứ đã mở!)
   const lastMove = gameState?.lastMove || null;
   useEffect(() => {
     if (!lastMove || lastMove.id === prevMoveIdRef.current) return;
@@ -309,7 +372,8 @@ export default function Board({
       }, 0)
     );
 
-    const startDelay = 520;
+    // Nếu người chơi tự mở bát trên máy mình thì bát đã mở sẵn -> nhảy ngay sau 200ms; nếu xem Bot/người khác tung tự động -> đợi bát sứ trượt mở xong (1180ms) rồi mới nhảy!
+    const startDelay = localRollActiveRef.current ? 220 : 1180;
     const stepMs = 100;
 
     for (let i = 1; i <= totalSteps; i++) {
@@ -359,39 +423,64 @@ export default function Board({
     };
   }, [lastPurchased]);
 
+  // Trình tự chuẩn 100% theo video: (1) Xúc xắc đỏ xoay lộn nhào tốc độ cao ~1s -> (2) Bát sứ trắng hoa văn vàng chụp xuống -> (3) Kéo trượt mở bát (hoặc tự mở) -> (4) Quân cờ mới nhảy!
   const handleRollClick = () => {
-    if (diceRolling || bowlShaking) return;
+    if (bowlStage !== "open") return;
     const useManualSqueeze = !autoOpenBowl;
-    sound.playBowlShake();
-    setBowlShaking(true);
+    localRollActiveRef.current = true;
+    setJustRevealed(false);
     setDiceSpinCount((c) => c + 1);
-    setDiceRolling(true);
+    setBowlStage("tumbling");
+    sound.playBowlShake();
 
     if (useManualSqueeze) {
-      // Đưa vào pha nặn bát: xúc xắc nằm sẵn dưới bát, chờ người chơi kéo mở!
+      // Sinh sẵn kết quả dưới lòng đĩa (trong lúc lộn nhào mặt hiển thị đang đảo ngẫu nhiên nên không bị lộ!)
       onRoll?.(true);
       setTimeout(() => {
-        setBowlShaking(false);
-        setDiceRolling(false);
-      }, 640);
+        sound.playBowlCover();
+        setBowlStage("dropping");
+      }, 1020);
+      setTimeout(() => {
+        setBowlStage("covered");
+        localRollActiveRef.current = false;
+      }, 1240);
     } else {
-      // Tự mở bát: lắc bát 560ms rồi bung mở bát & cho quân cờ nhảy luôn
       setTimeout(() => {
-        setBowlShaking(false);
-        sound.playBowlOpen();
+        sound.playBowlCover();
+        setBowlStage("dropping");
+      }, 1020);
+      setTimeout(() => {
+        setBowlStage("covered");
+      }, 1240);
+      setTimeout(() => {
+        setBowlStage("sliding_open");
+        sound.playBowlOpen(false);
         onRoll?.(false);
-      }, 540);
+      }, 1600);
       setTimeout(() => {
-        setDiceRolling(false);
-      }, 1150);
+        setBowlStage("open");
+        setJustRevealed(true);
+      }, 2060);
+      setTimeout(() => {
+        setJustRevealed(false);
+        localRollActiveRef.current = false;
+      }, 2900);
     }
   };
 
-  const handleRevealBowlNow = () => {
-    sound.playBowlOpen();
-    setDiceRolling(true);
-    setTimeout(() => setDiceRolling(false), 700);
+  const handleManualOpenComplete = () => {
+    localRollActiveRef.current = true;
+    const doubleHit = Boolean(
+      gameState?.dice && gameState.dice[0] === gameState.dice[1]
+    );
+    sound.playBowlOpen(doubleHit);
+    setBowlStage("open");
+    setJustRevealed(true);
     onRevealBowl?.();
+    setTimeout(() => {
+      setJustRevealed(false);
+      localRollActiveRef.current = false;
+    }, 950);
   };
 
   const handleCopyAllLogs = () => {
@@ -431,7 +520,7 @@ export default function Board({
 
   const trueDice: [number, number] = gameState?.dice || [1, 1];
   const isDoubleNow =
-    !diceRolling &&
+    bowlStage === "open" &&
     gameState?.turnPhase !== "squeeze" &&
     Boolean(gameState?.dice && gameState.dice[0] === gameState.dice[1]);
 
@@ -1342,26 +1431,26 @@ export default function Board({
               )}
             </div>
 
-            {/* BỘ ĐĨA + BÁT ÚP XÚC XẮC 3D NẢY ĐÀN HỒI */}
+            {/* ĐĨA ĐEN VIỀN HOA VĂN VÀNG + XÚC XẮC ĐỎ PHA LÊ + BÁT SỨ TRẮNG NGÀ CHUẨN VIDEO */}
             <DiceBowlArena
               dice={trueDice}
               spinCount={diceSpinCount}
-              rolling={diceRolling}
-              bowlShaking={bowlShaking}
-              isSqueezePhase={gameState.turnPhase === "squeeze"}
+              bowlStage={bowlStage}
               canSqueeze={canControl}
               rollerName={currentPlayer.name}
               isDouble={isDoubleNow}
+              justRevealed={justRevealed}
               autoOpenBowl={autoOpenBowl}
               onToggleAutoOpen={handleToggleAutoOpen}
               onRollClick={
                 canControl &&
                 gameState.turnPhase === "roll" &&
+                bowlStage === "open" &&
                 !currentPlayer.inPrison
                   ? handleRollClick
                   : undefined
               }
-              onRevealBowl={handleRevealBowlNow}
+              onManualOpenComplete={handleManualOpenComplete}
             />
 
             {/* Thanh thời gian mảnh */}
@@ -1386,11 +1475,16 @@ export default function Board({
               <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
                 {gameState.turnPhase === "roll" && !currentPlayer.inPrison && (
                   <button
+                    disabled={bowlStage !== "open"}
                     onClick={handleRollClick}
-                    className="flex items-center gap-2 rounded-xl bg-[#7c4dff] px-6 py-2.5 text-sm font-extrabold text-white shadow-[0_8px_25px_rgba(124,77,255,0.5)] hover:bg-[#8d62ff] active:scale-95 transition"
+                    className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#dc2626] via-[#ef4444] to-[#b91c1c] px-6 py-2.5 text-sm font-extrabold text-white shadow-[0_8px_25px_rgba(220,38,38,0.45)] hover:brightness-110 disabled:opacity-45 active:scale-95 transition"
                   >
                     <Dices className="h-4 w-4" />
-                    {autoOpenBowl ? "Xóc bát & Tung" : "Xóc bát (Để nặn)"}
+                    {bowlStage !== "open"
+                      ? "Đang lắc xúc xắc..."
+                      : autoOpenBowl
+                      ? "Tung xúc xắc"
+                      : "Tung & Úp bát (Để nặn)"}
                   </button>
                 )}
 

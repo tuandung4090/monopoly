@@ -40,130 +40,107 @@ body {
     transform: translateY(0px) rotateZ(0deg);
   }
   50% {
-    transform: translateY(-8px) rotateZ(2deg);
+    transform: translateY(-8px) rotateZ(2.5deg);
   }
 }
 
-/* Chuyển động nhấp nhô sống động khi xúc xắc đang nghỉ trên đĩa */
-@keyframes dice-idle-alive-left {
-  0%,
-  100% {
-    transform: translateY(0px) rotateZ(0deg) scale(1);
-  }
-  35% {
-    transform: translateY(-5px) rotateZ(-2.5deg) scale(1.02);
-  }
-  70% {
-    transform: translateY(-2px) rotateZ(2deg) scale(1.01);
-  }
-}
-
-@keyframes dice-idle-alive-right {
-  0%,
-  100% {
-    transform: translateY(0px) rotateZ(0deg) scale(1);
-  }
-  40% {
-    transform: translateY(-6px) rotateZ(2.8deg) scale(1.02);
-  }
-  75% {
-    transform: translateY(-1.5px) rotateZ(-2deg) scale(1.01);
-  }
-}
-
-/* Xúc xắc nảy tưng bừng nhiều nhịp + đàn hồi squash & stretch khi chạm đĩa */
-@keyframes dice-wild-bounce-left {
+/* Chuyển động xoay đảo quỹ đạo tốc độ cao của 2 cục xúc xắc đỏ trong lòng đĩa đen (chuẩn giây 00:06–00:07 trong video) */
+@keyframes ruby-orbit-left {
   0% {
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0px, 0px, 0px) scale(1) rotateZ(0deg);
   }
-  18% {
-    transform: translate3d(-14px, -46px, 24px) scale(1.22) rotateZ(-14deg);
+  16% {
+    transform: translate3d(26px, -22px, 28px) scale(1.16) rotateZ(95deg);
   }
-  36% {
-    transform: translate3d(8px, 6px, 0) scaleX(1.12) scaleY(0.86);
-  }
-  54% {
-    transform: translate3d(-6px, -26px, 14px) scale(1.12) rotateZ(11deg);
-  }
-  70% {
-    transform: translate3d(4px, 4px, 0) scaleX(1.07) scaleY(0.92);
-  }
-  84% {
-    transform: translate3d(-2px, -11px, 6px) scale(1.05) rotateZ(-5deg);
-  }
-  93% {
-    transform: translate3d(0, 2px, 0) scaleX(1.03) scaleY(0.97);
-  }
-  100% {
-    transform: translate3d(0, 0, 0) scale(1) rotateZ(0deg);
-  }
-}
-
-@keyframes dice-wild-bounce-right {
-  0% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  20% {
-    transform: translate3d(15px, -50px, 26px) scale(1.24) rotateZ(16deg);
-  }
-  39% {
-    transform: translate3d(-9px, 6px, 0) scaleX(1.13) scaleY(0.85);
-  }
-  57% {
-    transform: translate3d(7px, -28px, 15px) scale(1.13) rotateZ(-12deg);
-  }
-  73% {
-    transform: translate3d(-3px, 4px, 0) scaleX(1.07) scaleY(0.92);
-  }
-  86% {
-    transform: translate3d(2px, -12px, 6px) scale(1.05) rotateZ(6deg);
-  }
-  94% {
-    transform: translate3d(0, 2px, 0) scaleX(1.03) scaleY(0.97);
-  }
-  100% {
-    transform: translate3d(0, 0, 0) scale(1) rotateZ(0deg);
-  }
-}
-
-/* Lắc bát xóc đĩa dồn dập */
-@keyframes bowl-shake-vigor {
-  0% {
-    transform: translate(0, 0) rotate(0deg) scale(1);
-  }
-  12% {
-    transform: translate(-16px, -10px) rotate(-9deg) scale(1.04);
-  }
-  25% {
-    transform: translate(18px, -6px) rotate(10deg) scale(1.05);
-  }
-  38% {
-    transform: translate(-15px, 7px) rotate(-8deg) scale(1.04);
+  33% {
+    transform: translate3d(38px, 16px, 14px) scale(1.08) rotateZ(200deg);
   }
   50% {
-    transform: translate(16px, -11px) rotate(9deg) scale(1.05);
+    transform: translate3d(-12px, 24px, 30px) scale(1.18) rotateZ(310deg);
   }
-  63% {
-    transform: translate(-12px, 5px) rotate(-7deg) scale(1.03);
+  68% {
+    transform: translate3d(-24px, -18px, 18px) scale(1.12) rotateZ(430deg);
   }
-  76% {
-    transform: translate(11px, -6px) rotate(6deg) scale(1.02);
-  }
-  88% {
-    transform: translate(-6px, 3px) rotate(-3deg) scale(1.01);
+  85% {
+    transform: translate3d(14px, -8px, 8px) scale(1.05) rotateZ(520deg);
   }
   100% {
-    transform: translate(0, 0) rotate(0deg) scale(1);
+    transform: translate3d(0px, 0px, 0px) scale(1) rotateZ(540deg);
   }
 }
 
-@keyframes bowl-fly-open {
+@keyframes ruby-orbit-right {
   0% {
-    transform: translateY(0) scale(1) rotate(0deg);
+    transform: translate3d(0px, 0px, 0px) scale(1) rotateZ(0deg);
+  }
+  16% {
+    transform: translate3d(-28px, 20px, 26px) scale(1.16) rotateZ(-105deg);
+  }
+  33% {
+    transform: translate3d(-36px, -18px, 16px) scale(1.1) rotateZ(-215deg);
+  }
+  50% {
+    transform: translate3d(14px, -24px, 32px) scale(1.18) rotateZ(-330deg);
+  }
+  68% {
+    transform: translate3d(24px, 18px, 18px) scale(1.12) rotateZ(-440deg);
+  }
+  85% {
+    transform: translate3d(-12px, 8px, 8px) scale(1.05) rotateZ(-515deg);
+  }
+  100% {
+    transform: translate3d(0px, 0px, 0px) scale(1) rotateZ(-540deg);
+  }
+}
+
+/* Bát sứ trắng ngà chụp nhanh khít xuống miệng đĩa vàng (chuẩn giây 00:08) */
+@keyframes porcelain-bowl-drop {
+  0% {
+    transform: translateY(-48px) scale(1.24);
+    opacity: 0;
+  }
+  70% {
+    transform: translateY(2px) scale(0.99);
     opacity: 1;
   }
   100% {
-    transform: translateY(-130px) translateX(55px) scale(0.88) rotate(18deg);
+    transform: translateY(0px) scale(1);
+    opacity: 1;
+  }
+}
+
+/* Bát sứ trắng trượt mượt xuống-phải mở lộ 2 cục xúc xắc đỏ (chuẩn giây 00:11–00:12) */
+@keyframes porcelain-bowl-slide-open {
+  0% {
+    transform: translate(var(--bowl-x, 0px), var(--bowl-y, 0px)) scale(1);
+    opacity: 1;
+  }
+  65% {
+    transform: translate(
+        calc(var(--bowl-x, 0px) + 52px),
+        calc(var(--bowl-y, 0px) + 118px)
+      )
+      scale(0.98);
+    opacity: 0.92;
+  }
+  100% {
+    transform: translate(
+        calc(var(--bowl-x, 0px) + 88px),
+        calc(var(--bowl-y, 0px) + 175px)
+      )
+      scale(0.92);
+    opacity: 0;
+  }
+}
+
+/* Hào quang vàng bừng sáng quanh đĩa đen khi mở bát thành công (giây 00:12) */
+@keyframes dish-golden-burst {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(1.38);
     opacity: 0;
   }
 }
@@ -195,28 +172,25 @@ body {
   animation: float-dice 3.2s ease-in-out infinite;
 }
 
-.animate-dice-idle-left {
-  animation: dice-idle-alive-left 2.8s ease-in-out infinite;
+.animate-ruby-orbit-left {
+  animation: ruby-orbit-left 1.02s cubic-bezier(0.32, 0.04, 0.22, 1);
 }
 
-.animate-dice-idle-right {
-  animation: dice-idle-alive-right 3.1s ease-in-out infinite;
+.animate-ruby-orbit-right {
+  animation: ruby-orbit-right 1.02s cubic-bezier(0.32, 0.04, 0.22, 1);
 }
 
-.animate-dice-bounce-left {
-  animation: dice-wild-bounce-left 0.88s cubic-bezier(0.22, 1, 0.36, 1);
+.animate-porcelain-drop {
+  animation: porcelain-bowl-drop 0.22s cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
 }
 
-.animate-dice-bounce-right {
-  animation: dice-wild-bounce-right 0.92s cubic-bezier(0.22, 1, 0.36, 1);
+.animate-porcelain-slide-open {
+  animation: porcelain-bowl-slide-open 0.48s cubic-bezier(0.22, 1, 0.36, 1)
+    forwards;
 }
 
-.animate-bowl-shake {
-  animation: bowl-shake-vigor 0.64s ease-in-out;
-}
-
-.animate-bowl-fly-open {
-  animation: bowl-fly-open 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+.animate-dish-golden-burst {
+  animation: dish-golden-burst 0.85s ease-out forwards;
 }
 
 .animate-token-hop {
