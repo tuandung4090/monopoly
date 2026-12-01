@@ -99,7 +99,6 @@ export default function TradeModal({
           </button>
         </div>
 
-        {/* Chọn đối tác */}
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="text-gray-400">Đối tác:</span>
           {others.map((p) => (
@@ -123,9 +122,7 @@ export default function TradeModal({
           ))}
         </div>
 
-        {/* 2 Cột: Bạn đưa vs Bạn muốn nhận */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {/* Cột của bạn */}
           <div className="rounded-2xl border border-white/10 bg-[#1c1630] p-3.5 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-emerald-300">
@@ -156,7 +153,7 @@ export default function TradeModal({
 
             <div className="space-y-1.5">
               <div className="text-[11px] text-gray-400">Chọn tài sản đưa ra:</div>
-              <div className="max-h-44 space-y-1.5 overflow-y-auto pr-1">
+              <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
                 {myTiles.length === 0 ? (
                   <p className="text-[11px] text-gray-500">Bạn chưa sở hữu đất.</p>
                 ) : (
@@ -173,7 +170,7 @@ export default function TradeModal({
                         key={t.id}
                         disabled={lockedByHouse}
                         onClick={() => toggleId(offerTiles, t.id, setOfferTiles)}
-                        className={`flex w-full items-center justify-between rounded-xl border px-2.5 py-1.5 text-xs transition ${
+                        className={`flex w-full items-center justify-between rounded-xl border p-2 text-xs transition ${
                           lockedByHouse
                             ? "border-white/5 bg-black/20 text-gray-500 opacity-50 cursor-not-allowed"
                             : checked
@@ -181,24 +178,24 @@ export default function TradeModal({
                             : "border-white/10 bg-[#140f24] text-gray-300 hover:border-white/25"
                         }`}
                       >
-                        <span className="flex items-center gap-2 truncate">
+                        <span className="flex items-center gap-2.5 truncate">
                           {t.image ? (
                             <img
                               src={t.image}
                               alt={t.name}
-                              className="h-6 w-6 rounded-md object-cover shrink-0"
+                              className="h-9 w-12 rounded-lg object-cover brightness-110 shrink-0"
                             />
                           ) : (
                             t.color && (
                               <span
-                                className="h-3 w-3 rounded-sm shrink-0"
+                                className="h-4 w-4 rounded-sm shrink-0"
                                 style={{ backgroundColor: t.color }}
                               />
                             )
                           )}
-                          <span className="truncate font-medium">{t.name}</span>
+                          <span className="truncate font-bold">{t.name}</span>
                         </span>
-                        <span className="text-[10px] shrink-0 text-amber-300">
+                        <span className="text-[11px] font-bold shrink-0 text-amber-300">
                           {lockedByHouse
                             ? "🏠 Có nhà"
                             : isMortgaged
@@ -213,7 +210,6 @@ export default function TradeModal({
             </div>
           </div>
 
-          {/* Cột đối phương */}
           <div className="rounded-2xl border border-white/10 bg-[#1c1630] p-3.5 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-purple-300">
@@ -244,7 +240,7 @@ export default function TradeModal({
 
             <div className="space-y-1.5">
               <div className="text-[11px] text-gray-400">Chọn tài sản muốn nhận:</div>
-              <div className="max-h-44 space-y-1.5 overflow-y-auto pr-1">
+              <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
                 {theirTiles.length === 0 ? (
                   <p className="text-[11px] text-gray-500">
                     {target.name} chưa sở hữu đất.
@@ -265,7 +261,7 @@ export default function TradeModal({
                         onClick={() =>
                           toggleId(requestTiles, t.id, setRequestTiles)
                         }
-                        className={`flex w-full items-center justify-between rounded-xl border px-2.5 py-1.5 text-xs transition ${
+                        className={`flex w-full items-center justify-between rounded-xl border p-2 text-xs transition ${
                           lockedByHouse
                             ? "border-white/5 bg-black/20 text-gray-500 opacity-50 cursor-not-allowed"
                             : checked
@@ -273,24 +269,24 @@ export default function TradeModal({
                             : "border-white/10 bg-[#140f24] text-gray-300 hover:border-white/25"
                         }`}
                       >
-                        <span className="flex items-center gap-2 truncate">
+                        <span className="flex items-center gap-2.5 truncate">
                           {t.image ? (
                             <img
                               src={t.image}
                               alt={t.name}
-                              className="h-6 w-6 rounded-md object-cover shrink-0"
+                              className="h-9 w-12 rounded-lg object-cover brightness-110 shrink-0"
                             />
                           ) : (
                             t.color && (
                               <span
-                                className="h-3 w-3 rounded-sm shrink-0"
+                                className="h-4 w-4 rounded-sm shrink-0"
                                 style={{ backgroundColor: t.color }}
                               />
                             )
                           )}
-                          <span className="truncate font-medium">{t.name}</span>
+                          <span className="truncate font-bold">{t.name}</span>
                         </span>
-                        <span className="text-[10px] shrink-0 text-amber-300">
+                        <span className="text-[11px] font-bold shrink-0 text-amber-300">
                           {lockedByHouse
                             ? "🏠 Có nhà"
                             : isMortgaged

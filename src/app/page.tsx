@@ -16,6 +16,7 @@ import { PLAYER_COLORS } from "@/engine/gameEngine";
 import { RoomData } from "@/types/room";
 import LoadingScreen from "@/components/LoadingScreen";
 import PlayerAvatar from "@/components/PlayerAvatar";
+import { SingleDie3D } from "@/components/Dice3D";
 import {
   ChevronsRight,
   Coins,
@@ -53,24 +54,8 @@ function generateRoomCode(): string {
 // Khối xúc xắc trắng 3D nổi đặc trưng trên trang chủ
 function HeroDice3D() {
   return (
-    <div className="animate-float-dice relative mx-auto h-24 w-24 select-none">
-      <div
-        className="relative h-20 w-20 mx-auto rounded-[22px] bg-gradient-to-br from-white via-[#f3f0ff] to-[#c4b5fd] p-3.5"
-        style={{
-          transform: "rotateX(16deg) rotateY(-18deg) rotateZ(-8deg)",
-          boxShadow:
-            "8px 14px 0px #9ca3af, 0 24px 45px rgba(124,77,255,0.45), inset 0 3px 6px #ffffff",
-        }}
-      >
-        <div className="grid h-full w-full grid-cols-2 gap-2 place-items-center">
-          <span className="h-3 w-3 rounded-full bg-[#18122b]" />
-          <span className="h-3 w-3 rounded-full bg-[#18122b]" />
-          <span className="h-3 w-3 rounded-full bg-[#18122b]" />
-          <span className="h-3 w-3 rounded-full bg-[#18122b]" />
-          <span className="h-3 w-3 rounded-full bg-[#18122b]" />
-          <span className="h-3 w-3 rounded-full bg-[#18122b]" />
-        </div>
-      </div>
+    <div className="animate-float-dice relative mx-auto flex h-28 w-28 items-center justify-center select-none">
+      <SingleDie3D value={6} spinCount={0} variant="left" sizePx={82} />
     </div>
   );
 }

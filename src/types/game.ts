@@ -13,7 +13,12 @@ export type TileType =
 export type SoundEventName =
   | "dice"
   | "double"
+  | "step"
+  | "turn"
+  | "pass_start"
+  | "jail"
   | "buy"
+  | "rent"
   | "coin"
   | "bad"
   | "build"
@@ -93,6 +98,11 @@ export interface LogEntry {
   id: string;
   text: string;
   tone?: "info" | "good" | "bad" | "special";
+  playerId?: string;
+  playerName?: string;
+  playerColor?: string;
+  targetName?: string;
+  targetColor?: string;
 }
 
 export interface TradeOffer {
@@ -111,6 +121,22 @@ export interface AuctionState {
   currentBid: number;
   highestBidderId: string | null;
   passedPlayerIds: string[];
+}
+
+export interface LastMoveInfo {
+  id: string;
+  playerId: string;
+  from: number;
+  to: number;
+  steps: number;
+}
+
+export interface LastPurchaseInfo {
+  id: string;
+  tileId: number;
+  playerId: string;
+  playerName: string;
+  color: string;
 }
 
 export interface GameState {
@@ -132,4 +158,6 @@ export interface GameState {
   logs: LogEntry[];
   winnerId: string | null;
   lastEvent?: SoundEventName | null;
+  lastMove?: LastMoveInfo | null;
+  lastPurchased?: LastPurchaseInfo | null;
 }
