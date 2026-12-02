@@ -535,7 +535,7 @@ export default function Board({
 
     if (
       prevPhase === "roll" &&
-      turnPhase === "moving" &&
+      (turnPhase === "moving" || (turnPhase === "end" && lastEvent === "dice")) &&
       !localRollActiveRef.current
     ) {
       clearBowlTimers();
@@ -2212,8 +2212,7 @@ export default function Board({
               onRollClick={
                 canControl &&
                 gameState.turnPhase === "roll" &&
-                bowlStage === "open" &&
-                !currentPlayer.inPrison
+                bowlStage === "open"
                   ? handleRollClick
                   : undefined
               }
@@ -2261,27 +2260,44 @@ export default function Board({
 
                 {gameState.turnPhase === "roll" && currentPlayer.inPrison && (
                   <div className="liquid-glass flex flex-col items-center space-y-2 rounded-2xl px-4 py-2.5">
-                    <div className="flex items-center gap-1.5 text-xs font-bold text-amber-200">
-                      <Lock className="h-3.5 w-3.5 text-amber-300" />
+                    <div className="flex items-center gap-1.5 text-center text-xs font-bold text-amber-200">
+                      <Lock className="h-3.5 w-3.5 shrink-0 text-amber-300" />
                       <span>
-                        Đang ở Nhà Tù (Lượt {currentPlayer.prisonTurns + 1}/3)
+                        Đang ở Nhà Tù (Lượt {currentPlayer.prisonTurns + 1}/3) —
+                        Tung ra đôi để ra tù luôn!
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center justify-center gap-2">
+                      <button
+                        disabled={bowlStage !== "open"}
+                        onClick={handleRollClick}
+                        className="liquid-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black disabled:opacity-45 active:scale-95 transition"
+                      >
+                        <Dices className="h-3.5 w-3.5" />
+                        {bowlStage !== "open"
+                          ? "Đang lắc xúc xắc..."
+                          : autoOpenBowl
+                          ? "Tung xúc xắc (Ra đôi thoát tù)"
+                          : "Tung & Nặn (Ra đôi thoát tù)"}
+                      </button>
                       {(currentPlayer.jailFreeCards || 0) > 0 && (
                         <button
+                          disabled={bowlStage !== "open"}
                           onClick={() => {
                             sound.playClick();
                             onUseJailCard?.();
                           }}
-                          className="liquid-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black transition"
+                          className="liquid-pill inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black text-white hover:bg-white/20 disabled:opacity-40 transition"
                         >
                           <KeyRound className="h-3.5 w-3.5" /> Dùng Vé Ra Tù (
                           {currentPlayer.jailFreeCards})
                         </button>
                       )}
                       <button
-                        disabled={currentPlayer.money < JAIL_FINE}
+                        disabled={
+                          bowlStage !== "open" ||
+                          currentPlayer.money < JAIL_FINE
+                        }
                         onClick={() => {
                           sound.playClick();
                           onPayJail?.();
@@ -2291,15 +2307,16 @@ export default function Board({
                         Trả 5 Tr ra tù ngay
                       </button>
                       <button
+                        disabled={bowlStage !== "open"}
                         onClick={() => {
                           sound.playClick();
                           onWaitJail?.();
                         }}
-                        className="liquid-pill rounded-xl px-3.5 py-2 text-xs font-bold text-white hover:bg-white/15 transition"
+                        className="liquid-pill rounded-xl px-3.5 py-2 text-xs font-bold text-white hover:bg-white/15 disabled:opacity-40 transition"
                       >
                         {currentPlayer.prisonTurns >= 2
                           ? "Đủ 3 lượt → Bắt buộc nộp 5 Tr"
-                          : `Chờ trong tù (${currentPlayer.prisonTurns + 1}/3)`}
+                          : `Đợi trong tù (${currentPlayer.prisonTurns + 1}/3)`}
                       </button>
                     </div>
                   </div>

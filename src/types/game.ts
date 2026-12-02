@@ -164,6 +164,7 @@ export interface PendingMoveInfo {
   isDouble: boolean;
   isCardMove?: boolean;
   passStartBonus?: boolean;
+  escapedPrison?: boolean;
 }
 
 export interface LastPurchaseInfo {

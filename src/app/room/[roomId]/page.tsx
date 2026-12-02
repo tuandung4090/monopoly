@@ -2797,9 +2797,10 @@ function RoomContent() {
                   </div>
                   <p>
                     • <b>Nhà Tù:</b> Khi chủ đất đang ở tù, người khác đạp vào
-                    đất của họ được <b>miễn tiền thuê</b>. Nộp <b>5 Tr</b> hoặc
-                    dùng <b>Vé Ra Tù</b> để thoát sớm (hết 3 lượt bắt buộc nộp 5
-                    Tr).
+                    đất của họ được <b>miễn tiền thuê</b>. Trong 3 lượt ở tù,
+                    bạn có thể <b>đợi</b>, <b>tung xúc xắc ra đôi</b> để thoát
+                    tù miễn phí ngay, nộp <b>5 Tr</b> hoặc dùng <b>Vé Ra Tù</b>{" "}
+                    (hết 3 lượt bắt buộc nộp 5 Tr).
                   </p>
                   <p>
                     • <b>Thuế & Nghỉ Dưỡng:</b> Thuế TNCN trừ <b>10%</b> tổng

@@ -1182,8 +1182,72 @@ function beginMovementWithDice(
   const isDouble = d1 === d2;
 
   state.dice = [d1, d2];
-  state.lastEvent = isDouble ? "double" : "dice";
   state.turnDeadline = nextDeadline();
+
+  // Trong thời gian ở Nhà Tù: tung được ĐÔI sẽ thoát tù miễn phí & di chuyển ngay; nếu không ra đôi sẽ tính là đã qua 1 lượt chờ tù.
+  if (player.inPrison) {
+    state.doublesCount = 0;
+    state.rolledDouble = false;
+
+    if (isDouble) {
+      player.inPrison = false;
+      player.prisonTurns = 0;
+      state.lastEvent = "double";
+
+      const oldPos = player.position;
+      const newPos = (oldPos + sum) % totalTiles;
+      state.turnPhase = "moving";
+      state.pendingMove = {
+        from: oldPos,
+        to: newPos,
+        steps: sum,
+        d1,
+        d2,
+        isDouble: false,
+        escapedPrison: true,
+      };
+      state.lastMove = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        playerId: player.id,
+        from: oldPos,
+        to: newPos,
+        steps: sum,
+      };
+      return state;
+    }
+
+    state.lastMove = null;
+    state.pendingMove = null;
+    player.prisonTurns += 1;
+
+    if (player.prisonTurns >= 3) {
+      player.inPrison = false;
+      player.prisonTurns = 0;
+      player.money -= JAIL_FINE;
+      state.vacationPot += JAIL_FINE;
+      state.turnPhase = "end";
+      state.lastEvent = "dice";
+      state.logs = addLog(
+        state.logs,
+        `tung [${d1}-${d2}] không ra đôi — hết 3 lượt tù, nộp phạt ${formatVNDFull(JAIL_FINE)} để ra tù`,
+        "bad",
+        player
+      );
+      return state;
+    }
+
+    state.turnPhase = "end";
+    state.lastEvent = "dice";
+    state.logs = addLog(
+      state.logs,
+      `tung [${d1}-${d2}] không ra đôi — tiếp tục ở tù (${player.prisonTurns}/3)`,
+      "info",
+      player
+    );
+    return state;
+  }
+
+  state.lastEvent = isDouble ? "double" : "dice";
 
   if (isDouble) {
     state.doublesCount = (state.doublesCount || 0) + 1;
@@ -1272,12 +1336,14 @@ export function completeMovement(prev: GameState): GameState {
   if (!pm.isCardMove) {
     state.logs = addLog(
       state.logs,
-      `: tung được ${pm.steps}${
-        pm.isDouble
-          ? ` (Đôi ${Math.max(1, state.doublesCount)}/3!)`
-          : ""
-      }`,
-      "info",
+      pm.escapedPrison
+        ? `: tung được ${pm.steps} (ĐÔI [${pm.d1}-${pm.d2}] → Thoát Tù Miễn Phí!)`
+        : `: tung được ${pm.steps}${
+            pm.isDouble
+              ? ` (Đôi ${Math.max(1, state.doublesCount)}/3!)`
+              : ""
+          }`,
+      pm.escapedPrison ? "good" : "info",
       player
     );
   }
@@ -1311,8 +1377,6 @@ export function completeMovement(prev: GameState): GameState {
 export function shakeBowlForRoll(prev: GameState): GameState {
   if (prev.paused || prev.phase !== "playing" || prev.turnPhase !== "roll")
     return prev;
-  const current = prev.players[prev.currentPlayerIndex];
-  if (current.inPrison) return waitInPrison(prev);
 
   const state = cloneState(prev);
   state.activeCard = null;
@@ -1338,9 +1402,6 @@ export function rollDiceAndMove(prev: GameState): GameState {
   if (prev.turnPhase === "squeeze") return revealBowlAndMove(prev);
   if (prev.turnPhase === "moving") return completeMovement(prev);
   if (prev.turnPhase !== "roll") return prev;
-
-  const current = prev.players[prev.currentPlayerIndex];
-  if (current.inPrison) return waitInPrison(prev);
 
   const state = cloneState(prev);
   state.activeCard = null;
@@ -2267,7 +2328,7 @@ export function stepBotActions(prev: GameState): GameState {
     if (player.inPrison) {
       if ((player.jailFreeCards || 0) > 0) return useJailFreeCard(prev);
       if (player.money >= 20_000_000) return payJailFine(prev);
-      return waitInPrison(prev);
+      return rollDiceAndMove(prev);
     }
     return rollDiceAndMove(prev);
   }
