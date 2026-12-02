@@ -252,6 +252,12 @@ export function createInitialGameState(
     rolledDouble: false,
     turnPhase: "roll",
     turnDeadline: nextDeadline(),
+    paused: false,
+    pausedBy: null,
+    pausedRemainingMs: null,
+    pauseStartedAt: null,
+    pausedAccumulatedMs: 0,
+    startedAt: Date.now(),
     vacationPot: 0,
     chanceIndex: 0,
     treasureIndex: 0,
@@ -269,10 +275,51 @@ export function createInitialGameState(
     lastEvent: "turn",
     lastMove: null,
     pendingMove: null,
+    lastLanded: null,
     lastPurchased: null,
     lastFullSet: null,
     lastDefeat: null,
   };
+}
+
+export function togglePauseGame(
+  prev: GameState,
+  actorName: string
+): GameState {
+  if (prev.phase !== "playing") return prev;
+  const state = cloneState(prev);
+  const now = Date.now();
+
+  if (!state.paused) {
+    state.paused = true;
+    state.pausedBy = actorName || "Người chơi";
+    state.pauseStartedAt = now;
+    state.pausedRemainingMs = state.turnDeadline
+      ? Math.max(5_000, state.turnDeadline - now)
+      : TURN_LIMIT_MS;
+    state.turnDeadline = null;
+    state.logs = addLog(
+      state.logs,
+      `⏸️ ${state.pausedBy} đã tạm dừng trận đấu.`,
+      "special"
+    );
+  } else {
+    const delta = state.pauseStartedAt
+      ? Math.max(0, now - state.pauseStartedAt)
+      : 0;
+    state.pausedAccumulatedMs = (state.pausedAccumulatedMs || 0) + delta;
+    state.paused = false;
+    state.pausedBy = null;
+    state.pauseStartedAt = null;
+    state.turnDeadline = now + (state.pausedRemainingMs || TURN_LIMIT_MS);
+    state.pausedRemainingMs = null;
+    state.logs = addLog(
+      state.logs,
+      `▶️ ${actorName || "Người chơi"} đã tiếp tục trận đấu!`,
+      "good"
+    );
+  }
+  return state;
 }
 
 export function ownsFullGroup(
@@ -1042,7 +1089,7 @@ function beginMovementWithDice(
   state.turnDeadline = nextDeadline();
 
   if (isDouble) {
-    state.doublesCount += 1;
+    state.doublesCount = (state.doublesCount || 0) + 1;
     if (state.doublesCount >= 3) {
       player.position = prisonTileId;
       player.inPrison = true;
@@ -1053,9 +1100,16 @@ function beginMovementWithDice(
       state.lastEvent = "jail";
       state.lastMove = null;
       state.pendingMove = null;
+      state.lastLanded = {
+        id: `land_${Date.now()}_${prisonTileId}`,
+        tileId: prisonTileId,
+        playerId: player.id,
+        playerName: player.name,
+        color: player.color,
+      };
       state.logs = addLog(
         state.logs,
-        `đổ đôi 3 lần liên tiếp → VÀO TÙ! ("Bạn đã chạy quá nhanh nhưng phải chịu thôi...!")`,
+        `tung 3 ĐÔI liên tiếp [${d1}-${d2}] → VÀO TÙ NGAY! ("Bạn đã chạy quá nhanh nhưng phải chịu thôi...!")`,
         "bad",
         player
       );
@@ -1063,6 +1117,7 @@ function beginMovementWithDice(
     }
     state.rolledDouble = true;
   } else {
+    state.doublesCount = 0;
     state.rolledDouble = false;
   }
 
@@ -1091,6 +1146,7 @@ function beginMovementWithDice(
 
 export function completeMovement(prev: GameState): GameState {
   if (
+    prev.paused ||
     prev.phase !== "playing" ||
     prev.turnPhase !== "moving" ||
     !prev.pendingMove
@@ -1107,12 +1163,23 @@ export function completeMovement(prev: GameState): GameState {
   state.turnDeadline = nextDeadline();
 
   player.position = pm.to;
+  state.lastLanded = {
+    id: `land_${Date.now()}_${pm.to}_${Math.random().toString(36).slice(2, 5)}`,
+    tileId: pm.to,
+    playerId: player.id,
+    playerName: player.name,
+    color: player.color,
+  };
 
   // GHI LỊCH SỬ GỌN MƯỢT: "người chơi: tung được {tổng}" — BỎ phép cộng và BỎ dòng di chuyển từ đâu đến đâu!
   if (!pm.isCardMove) {
     state.logs = addLog(
       state.logs,
-      `: tung được ${pm.steps}${pm.isDouble ? " (Đôi!)" : ""}`,
+      `: tung được ${pm.steps}${
+        pm.isDouble
+          ? ` (Đôi ${Math.max(1, state.doublesCount)}/3!)`
+          : ""
+      }`,
       "info",
       player
     );
@@ -1145,7 +1212,8 @@ export function completeMovement(prev: GameState): GameState {
 }
 
 export function shakeBowlForRoll(prev: GameState): GameState {
-  if (prev.phase !== "playing" || prev.turnPhase !== "roll") return prev;
+  if (prev.paused || prev.phase !== "playing" || prev.turnPhase !== "roll")
+    return prev;
   const current = prev.players[prev.currentPlayerIndex];
   if (current.inPrison) return waitInPrison(prev);
 
@@ -1161,14 +1229,15 @@ export function shakeBowlForRoll(prev: GameState): GameState {
 }
 
 export function revealBowlAndMove(prev: GameState): GameState {
-  if (prev.phase !== "playing" || prev.turnPhase !== "squeeze") return prev;
+  if (prev.paused || prev.phase !== "playing" || prev.turnPhase !== "squeeze")
+    return prev;
   const state = cloneState(prev);
   const [d1, d2] = state.dice || [1, 1];
   return beginMovementWithDice(state, d1, d2);
 }
 
 export function rollDiceAndMove(prev: GameState): GameState {
-  if (prev.phase !== "playing") return prev;
+  if (prev.paused || prev.phase !== "playing") return prev;
   if (prev.turnPhase === "squeeze") return revealBowlAndMove(prev);
   if (prev.turnPhase === "moving") return completeMovement(prev);
   if (prev.turnPhase !== "roll") return prev;
@@ -1388,17 +1457,23 @@ export function createTradeOffer(
   offerMoney: number,
   requestMoney: number,
   offerTileIds: number[],
-  requestTileIds: number[]
+  requestTileIds: number[],
+  offerJailCards = 0,
+  requestJailCards = 0
 ): GameState {
   if (fromPlayerId === toPlayerId) return prev;
   const cleanOfferMoney = Math.max(0, Math.floor(offerMoney));
   const cleanReqMoney = Math.max(0, Math.floor(requestMoney));
+  const cleanOfferCards = Math.max(0, Math.floor(offerJailCards));
+  const cleanReqCards = Math.max(0, Math.floor(requestJailCards));
 
   if (
     cleanOfferMoney === 0 &&
     cleanReqMoney === 0 &&
     offerTileIds.length === 0 &&
-    requestTileIds.length === 0
+    requestTileIds.length === 0 &&
+    cleanOfferCards === 0 &&
+    cleanReqCards === 0
   ) {
     return prev;
   }
@@ -1414,6 +1489,12 @@ export function createTradeOffer(
   if (!fromPlayer || !toPlayer) return prev;
   if (fromPlayer.money < cleanOfferMoney || toPlayer.money < cleanReqMoney)
     return prev;
+  if (
+    (fromPlayer.jailFreeCards || 0) < cleanOfferCards ||
+    (toPlayer.jailFreeCards || 0) < cleanReqCards
+  ) {
+    return prev;
+  }
 
   for (const tid of offerTileIds) {
     if (state.properties[tid]?.ownerId !== fromPlayer.id) return prev;
@@ -1434,6 +1515,8 @@ export function createTradeOffer(
     requestMoney: cleanReqMoney,
     offerTileIds: [...offerTileIds],
     requestTileIds: [...requestTileIds],
+    offerJailCards: cleanOfferCards,
+    requestJailCards: cleanReqCards,
     createdAt: Date.now(),
   };
 
@@ -1470,8 +1553,17 @@ export function acceptTradeOffer(
   );
   if (!fromP || !toP) return prev;
 
+  const offerCards = Math.max(0, trade.offerJailCards || 0);
+  const reqCards = Math.max(0, trade.requestJailCards || 0);
+
   if (fromP.money < trade.offerMoney || toP.money < trade.requestMoney)
     return prev;
+  if (
+    (fromP.jailFreeCards || 0) < offerCards ||
+    (toP.jailFreeCards || 0) < reqCards
+  ) {
+    return prev;
+  }
   for (const tid of trade.offerTileIds) {
     if (state.properties[tid]?.ownerId !== fromP.id) return prev;
     if (groupHasAnyHouses(map, state.properties, map.tiles[tid]?.group))
@@ -1486,6 +1578,14 @@ export function acceptTradeOffer(
   const prevPropsSnapshot = structuredClone(state.properties);
   fromP.money = fromP.money - trade.offerMoney + trade.requestMoney;
   toP.money = toP.money - trade.requestMoney + trade.offerMoney;
+  fromP.jailFreeCards = Math.max(
+    0,
+    (fromP.jailFreeCards || 0) - offerCards + reqCards
+  );
+  toP.jailFreeCards = Math.max(
+    0,
+    (toP.jailFreeCards || 0) - reqCards + offerCards
+  );
 
   const movedTiles = new Set<number>([
     ...trade.offerTileIds,
@@ -1498,12 +1598,24 @@ export function acceptTradeOffer(
     state.properties[tid].ownerId = fromP.id;
   }
 
-  state.trades = state.trades.filter(
-    (t) =>
-      t.id !== tradeId &&
-      !t.offerTileIds.some((id) => movedTiles.has(id)) &&
-      !t.requestTileIds.some((id) => movedTiles.has(id))
-  );
+  state.trades = state.trades.filter((t) => {
+    if (t.id === tradeId) return false;
+    if (
+      t.offerTileIds.some((id) => movedTiles.has(id)) ||
+      t.requestTileIds.some((id) => movedTiles.has(id))
+    ) {
+      return false;
+    }
+    const f = state.players.find((p) => p.id === t.fromPlayerId);
+    const to = state.players.find((p) => p.id === t.toPlayerId);
+    if (
+      (t.offerJailCards || 0) > (f?.jailFreeCards || 0) ||
+      (t.requestJailCards || 0) > (to?.jailFreeCards || 0)
+    ) {
+      return false;
+    }
+    return true;
+  });
 
   state.lastEvent = "buy";
   state.logs = addLog(
@@ -1637,6 +1749,38 @@ export function sellHouse(prev: GameState, tileId: number): GameState {
   return state;
 }
 
+// Bán đứt ô đất / sân bay / tiện ích về lại cho Ngân hàng (thu hồi 50% giá gốc khi chưa xây nhà & chưa cầm cố)
+export function sellPropertyToBank(prev: GameState, tileId: number): GameState {
+  if (prev.paused || prev.phase !== "playing") return prev;
+  const state = cloneState(prev);
+  const map = getMap(state.mapId);
+  const player = state.players[state.currentPlayerIndex];
+  const tile = map.tiles[tileId];
+  const prop = state.properties[tileId];
+
+  if (!tile?.price || !prop || prop.ownerId !== player.id) return prev;
+  if (prop.houses > 0 || prop.mortgaged) return prev;
+  if (groupHasAnyHouses(map, state.properties, tile.group)) return prev;
+
+  const refund = Math.floor(tile.price * 0.5);
+  player.money += refund;
+  delete state.properties[tileId];
+
+  state.trades = (state.trades || []).filter(
+    (t) =>
+      !t.offerTileIds.includes(tileId) && !t.requestTileIds.includes(tileId)
+  );
+
+  state.lastEvent = "coin";
+  state.logs = addLog(
+    state.logs,
+    `bán đất ${tile.name} cho Ngân hàng (+${formatVNDFull(refund)})`,
+    "info",
+    player
+  );
+  return state;
+}
+
 export function toggleMortgage(prev: GameState, tileId: number): GameState {
   if (!prev.rules.mortgage) return prev;
   const state = cloneState(prev);
@@ -1748,7 +1892,8 @@ export function declareBankruptcy(prev: GameState): GameState {
 // ==================== XỬ LÝ HẾT GIỜ 3 PHÚT ====================
 
 export function handleTurnTimeout(prev: GameState): GameState {
-  if (prev.phase !== "playing" || !prev.turnDeadline) return prev;
+  if (prev.paused || prev.phase !== "playing" || !prev.turnDeadline)
+    return prev;
   if (Date.now() < prev.turnDeadline) return prev;
 
   let state = cloneState(prev);
@@ -1887,7 +2032,7 @@ export function handleTurnTimeout(prev: GameState): GameState {
 // ==================== BOT AI & NÚT GỠ KẸT LƯỢT TRONG CÀI ĐẶT ====================
 
 export function stepBotActions(prev: GameState): GameState {
-  if (prev.phase !== "playing") return prev;
+  if (prev.paused || prev.phase !== "playing") return prev;
   const map = getMap(prev.mapId);
 
   // Xử lý Lãnh Địa TÀI XỈU 1v1 khi người đi vào ô Cơ Hội (Challenger) là Bot!
@@ -1930,9 +2075,11 @@ export function stepBotActions(prev: GameState): GameState {
     if (target) {
       const offerValue =
         trade.offerMoney +
+        (trade.offerJailCards || 0) * JAIL_FINE +
         trade.offerTileIds.reduce((s, id) => s + (map.tiles[id]?.price || 0), 0);
       const requestValue =
         trade.requestMoney +
+        (trade.requestJailCards || 0) * JAIL_FINE +
         trade.requestTileIds.reduce(
           (s, id) => s + (map.tiles[id]?.price || 0),
           0

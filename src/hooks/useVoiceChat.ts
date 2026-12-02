@@ -15,6 +15,8 @@ import { db } from "@/lib/firebase";
 const ICE_SERVERS: RTCIceServer[] = [
   { urls: "stun:stun.l.google.com:19302" },
   { urls: "stun:stun1.l.google.com:19302" },
+  { urls: "stun:stun2.l.google.com:19302" },
+  { urls: "stun:stun.cloudflare.com:3478" },
 ];
 
 interface VoicePeerMeta {
@@ -41,13 +43,42 @@ export function useVoiceChat(roomId: string, myId: string) {
   const localStreamRef = useRef<MediaStream | null>(null);
   const pcsRef = useRef<Record<string, RTCPeerConnection>>({});
   const audioElsRef = useRef<Record<string, HTMLAudioElement>>({});
+  const remoteStreamsRef = useRef<Record<string, MediaStream>>({});
+  const pendingCandidatesRef = useRef<Record<string, RTCIceCandidateInit[]>>({});
+  const signalQueueRef = useRef<Record<string, Promise<void>>>({});
   const peersMetaRef = useRef<Record<string, VoicePeerMeta>>({});
   const micOnRef = useRef(false);
 
+  const tryPlayAllRemoteAudio = useCallback(() => {
+    Object.values(audioElsRef.current).forEach((audio) => {
+      if (audio && audio.paused && audio.srcObject) {
+        audio.muted = false;
+        audio.volume = 1;
+        audio.play().catch(() => {});
+      }
+    });
+  }, []);
+
+  // Tự động kích hoạt phát âm thanh từ xa ngay khi người dùng chạm/click trên trang (vượt chặn Autoplay trình duyệt)
+  useEffect(() => {
+    const resumeAudio = () => tryPlayAllRemoteAudio();
+    window.addEventListener("pointerdown", resumeAudio, { passive: true });
+    window.addEventListener("keydown", resumeAudio, { passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", resumeAudio);
+      window.removeEventListener("keydown", resumeAudio);
+    };
+  }, [tryPlayAllRemoteAudio]);
+
   const cleanupPeer = useCallback((peerId: string) => {
+    delete pendingCandidatesRef.current[peerId];
+    delete remoteStreamsRef.current[peerId];
     const pc = pcsRef.current[peerId];
     if (pc) {
       try {
+        pc.onicecandidate = null;
+        pc.ontrack = null;
+        pc.onconnectionstatechange = null;
         pc.close();
       } catch {}
       delete pcsRef.current[peerId];
@@ -61,8 +92,11 @@ export function useVoiceChat(roomId: string, myId: string) {
   }, []);
 
   const sendSignal = useCallback(
-    async (targetId: string, payload: Omit<SignalPayload, "from" | "createdAt">) => {
-      if (!roomId || !myId) return;
+    async (
+      targetId: string,
+      payload: Omit<SignalPayload, "from" | "createdAt">
+    ) => {
+      if (!roomId || !myId || !targetId) return;
       const sigRef = push(ref(db, `rooms/${roomId}/voiceSignals/${targetId}`));
       await set(
         sigRef,
@@ -78,15 +112,69 @@ export function useVoiceChat(roomId: string, myId: string) {
     [roomId, myId]
   );
 
+  const ensureLocalTrackAttached = useCallback((pc: RTCPeerConnection) => {
+    const stream = localStreamRef.current;
+    if (!micOnRef.current || !stream) return false;
+    const audioTrack = stream.getAudioTracks()[0];
+    if (!audioTrack) return false;
+
+    const existingSender = pc
+      .getSenders()
+      .find((s) => !s.track || s.track.kind === "audio");
+
+    if (existingSender) {
+      if (existingSender.track !== audioTrack) {
+        existingSender.replaceTrack(audioTrack).catch(() => {});
+      }
+      // Đảm bảo chiều gửi được bật nếu transceiver đang recvonly
+      const transceivers = pc.getTransceivers?.() || [];
+      for (const tr of transceivers) {
+        if (tr.sender === existingSender && tr.direction === "recvonly") {
+          try {
+            tr.direction = "sendrecv";
+          } catch {}
+          return true; // Cần đàm phán lại SDP
+        }
+      }
+      return false;
+    }
+
+    pc.addTrack(audioTrack, stream);
+    return true;
+  }, []);
+
+  const flushPendingCandidates = useCallback(
+    async (peerId: string, pc: RTCPeerConnection) => {
+      const queued = pendingCandidatesRef.current[peerId];
+      if (!queued || queued.length === 0 || !pc.remoteDescription) return;
+      pendingCandidatesRef.current[peerId] = [];
+      for (const cand of queued) {
+        try {
+          await pc.addIceCandidate(new RTCIceCandidate(cand));
+        } catch {}
+      }
+    },
+    []
+  );
+
   const getOrCreatePC = useCallback(
     (peerId: string) => {
-      if (pcsRef.current[peerId]) return pcsRef.current[peerId];
+      if (pcsRef.current[peerId]) {
+        const existing = pcsRef.current[peerId];
+        if (
+          existing.connectionState !== "closed" &&
+          existing.connectionState !== "failed"
+        ) {
+          return existing;
+        }
+        cleanupPeer(peerId);
+      }
 
       const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
       pcsRef.current[peerId] = pc;
 
-      if (localStreamRef.current) {
-        localStreamRef.current.getTracks().forEach((track) => {
+      if (micOnRef.current && localStreamRef.current) {
+        localStreamRef.current.getAudioTracks().forEach((track) => {
           pc.addTrack(track, localStreamRef.current!);
         });
       }
@@ -96,49 +184,82 @@ export function useVoiceChat(roomId: string, myId: string) {
           sendSignal(peerId, {
             type: "candidate",
             candidate: ev.candidate.toJSON(),
-          });
+          }).catch(() => {});
         }
       };
 
       pc.ontrack = (ev) => {
-        const [remoteStream] = ev.streams;
-        if (!remoteStream) return;
+        let remoteStream = ev.streams?.[0];
+        if (!remoteStream) {
+          if (!remoteStreamsRef.current[peerId]) {
+            remoteStreamsRef.current[peerId] = new MediaStream();
+          }
+          remoteStream = remoteStreamsRef.current[peerId];
+          remoteStream.addTrack(ev.track);
+        } else {
+          remoteStreamsRef.current[peerId] = remoteStream;
+        }
+
         let audio = audioElsRef.current[peerId];
         if (!audio) {
           audio = document.createElement("audio");
           audio.autoplay = true;
+          audio.muted = false;
+          audio.volume = 1;
           audio.setAttribute("playsinline", "true");
           audio.style.display = "none";
           document.body.appendChild(audio);
           audioElsRef.current[peerId] = audio;
         }
-        audio.srcObject = remoteStream;
+        if (audio.srcObject !== remoteStream) {
+          audio.srcObject = remoteStream;
+        }
+        audio.muted = false;
+        audio.volume = 1;
         audio.play().catch(() => {});
       };
 
       pc.onconnectionstatechange = () => {
-        if (
-          pc.connectionState === "failed" ||
-          pc.connectionState === "closed"
-        ) {
+        if (pc.connectionState === "failed") {
+          cleanupPeer(peerId);
+          // Tự kết nối lại nếu mình hoặc đối phương đang bật Mic
+          if (
+            micOnRef.current ||
+            Boolean(peersMetaRef.current[peerId]?.micOn)
+          ) {
+            setTimeout(() => {
+              if (
+                micOnRef.current &&
+                peersMetaRef.current[peerId] &&
+                !pcsRef.current[peerId]
+              ) {
+                negotiatePeer(peerId);
+              }
+            }, 900);
+          }
+        } else if (pc.connectionState === "closed") {
           cleanupPeer(peerId);
         }
       };
 
       return pc;
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [cleanupPeer, sendSignal]
   );
 
-  const callPeer = useCallback(
+  const negotiatePeer = useCallback(
     async (peerId: string) => {
       if (!peerId || peerId === myId) return;
       try {
-        cleanupPeer(peerId);
         const pc = getOrCreatePC(peerId);
+        ensureLocalTrackAttached(pc);
+        if (pc.signalingState !== "stable") return;
+
         const offer = await pc.createOffer({
           offerToReceiveAudio: true,
         });
+        if (pc.signalingState !== "stable") return;
         await pc.setLocalDescription(offer);
         await sendSignal(peerId, {
           type: "offer",
@@ -150,10 +271,10 @@ export function useVoiceChat(roomId: string, myId: string) {
         // Ignore transient WebRTC negotiation errors
       }
     },
-    [cleanupPeer, getOrCreatePC, myId, sendSignal]
+    [ensureLocalTrackAttached, getOrCreatePC, myId, sendSignal]
   );
 
-  // Đăng ký hiện diện trong phòng & lắng nghe tín hiệu WebRTC
+  // Đăng ký hiện diện trong phòng & lắng nghe tín hiệu WebRTC tuần tự theo từng peer
   useEffect(() => {
     if (!roomId || !myId) return;
 
@@ -161,11 +282,10 @@ export function useVoiceChat(roomId: string, myId: string) {
     const myInboxRef = ref(db, `rooms/${roomId}/voiceSignals/${myId}`);
     const allPeersRef = ref(db, `rooms/${roomId}/voicePeers`);
 
-    // Xóa tín hiệu cũ tồn đọng trong hộp thư của mình rồi đăng ký hiện diện
     remove(myInboxRef).catch(() => {});
     set(myPeerRef, {
       id: myId,
-      micOn: false,
+      micOn: micOnRef.current,
       speaking: false,
       updatedAt: Date.now(),
     }).catch(() => {});
@@ -188,13 +308,22 @@ export function useVoiceChat(roomId: string, myId: string) {
         nextMicMap[p.id] = Boolean(p.micOn);
         nextSpeakMap[p.id] = Boolean(p.micOn && p.speaking);
 
-        // Nếu mình đang bật Mic mà có người mới vào phòng -> gọi họ để họ nghe được mình
-        if (p.id !== myId && !prevPeers[p.id] && micOnRef.current) {
-          callPeer(p.id);
+        if (p.id === myId) return;
+
+        // Nếu mình đang bật Mic mà có người mới vào phòng -> kết nối gửi giọng cho họ
+        if (!prevPeers[p.id] && micOnRef.current) {
+          negotiatePeer(p.id);
+        } else if (
+          p.micOn &&
+          !prevPeers[p.id]?.micOn &&
+          !pcsRef.current[p.id] &&
+          myId < p.id
+        ) {
+          // Dự phòng kết nối chiều nghe nếu chưa có PC
+          negotiatePeer(p.id);
         }
       });
 
-      // Dọn kết nối của người đã rời phòng
       Object.keys(pcsRef.current).forEach((pid) => {
         if (!val[pid]) cleanupPeer(pid);
       });
@@ -203,7 +332,7 @@ export function useVoiceChat(roomId: string, myId: string) {
       setSpeakingMap(nextSpeakMap);
     });
 
-    const unsubSignals = onChildAdded(myInboxRef, async (snap) => {
+    const unsubSignals = onChildAdded(myInboxRef, (snap) => {
       const sig = snap.val() as SignalPayload | null;
       if (snap.key) {
         remove(ref(db, `rooms/${roomId}/voiceSignals/${myId}/${snap.key}`)).catch(
@@ -212,33 +341,64 @@ export function useVoiceChat(roomId: string, myId: string) {
       }
       if (!sig || !sig.from || sig.from === myId) return;
 
-      try {
-        if (sig.type === "offer" && sig.sdp) {
-          cleanupPeer(sig.from);
-          const pc = getOrCreatePC(sig.from);
-          await pc.setRemoteDescription(new RTCSessionDescription(sig.sdp));
-          const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
-          await sendSignal(sig.from, {
-            type: "answer",
-            sdp: pc.localDescription
-              ? { type: pc.localDescription.type, sdp: pc.localDescription.sdp }
-              : answer,
-          });
-        } else if (sig.type === "answer" && sig.sdp) {
-          const pc = pcsRef.current[sig.from];
-          if (pc && pc.signalingState === "have-local-offer") {
-            await pc.setRemoteDescription(new RTCSessionDescription(sig.sdp));
+      const peerId = sig.from;
+      const prevChain = signalQueueRef.current[peerId] || Promise.resolve();
+
+      signalQueueRef.current[peerId] = prevChain
+        .then(async () => {
+          try {
+            if (sig.type === "offer" && sig.sdp) {
+              const pc = getOrCreatePC(peerId);
+              const isPolite = myId < peerId;
+              const offerCollision = pc.signalingState !== "stable";
+
+              if (offerCollision) {
+                if (!isPolite) {
+                  return;
+                }
+                await pc.setLocalDescription({ type: "rollback" });
+              }
+
+              await pc.setRemoteDescription(new RTCSessionDescription(sig.sdp));
+              ensureLocalTrackAttached(pc);
+              await flushPendingCandidates(peerId, pc);
+
+              const answer = await pc.createAnswer();
+              await pc.setLocalDescription(answer);
+              await sendSignal(peerId, {
+                type: "answer",
+                sdp: pc.localDescription
+                  ? {
+                      type: pc.localDescription.type,
+                      sdp: pc.localDescription.sdp,
+                    }
+                  : answer,
+              });
+            } else if (sig.type === "answer" && sig.sdp) {
+              const pc = pcsRef.current[peerId];
+              if (pc && pc.signalingState === "have-local-offer") {
+                await pc.setRemoteDescription(
+                  new RTCSessionDescription(sig.sdp)
+                );
+                await flushPendingCandidates(peerId, pc);
+              }
+            } else if (sig.type === "candidate" && sig.candidate) {
+              const pc = pcsRef.current[peerId];
+              if (pc && pc.remoteDescription && pc.remoteDescription.type) {
+                await pc.addIceCandidate(new RTCIceCandidate(sig.candidate));
+              } else {
+                // Xếp hàng đợi ICE candidate đến sớm trước khi SDP hoàn tất!
+                if (!pendingCandidatesRef.current[peerId]) {
+                  pendingCandidatesRef.current[peerId] = [];
+                }
+                pendingCandidatesRef.current[peerId].push(sig.candidate);
+              }
+            }
+          } catch {
+            // Ignore stale ICE/SDP errors
           }
-        } else if (sig.type === "candidate" && sig.candidate) {
-          const pc = pcsRef.current[sig.from];
-          if (pc && pc.remoteDescription) {
-            await pc.addIceCandidate(new RTCIceCandidate(sig.candidate));
-          }
-        }
-      } catch {
-        // Ignore stale ICE/SDP errors
-      }
+        })
+        .catch(() => {});
     });
 
     return () => {
@@ -252,7 +412,16 @@ export function useVoiceChat(roomId: string, myId: string) {
         localStreamRef.current = null;
       }
     };
-  }, [roomId, myId, callPeer, cleanupPeer, getOrCreatePC, sendSignal]);
+  }, [
+    roomId,
+    myId,
+    cleanupPeer,
+    ensureLocalTrackAttached,
+    flushPendingCandidates,
+    getOrCreatePC,
+    negotiatePeer,
+    sendSignal,
+  ]);
 
   // Đo âm lượng giọng nói khi bật Mic để hiện vòng sáng quanh avatar
   useEffect(() => {
@@ -269,6 +438,9 @@ export function useVoiceChat(roomId: string, myId: string) {
           .webkitAudioContext;
       if (AudioCtx) {
         audioCtx = new AudioCtx();
+        if (audioCtx.state === "suspended") {
+          audioCtx.resume().catch(() => {});
+        }
         const source = audioCtx.createMediaStreamSource(localStreamRef.current);
         const analyser = audioCtx.createAnalyser();
         analyser.fftSize = 256;
@@ -276,14 +448,18 @@ export function useVoiceChat(roomId: string, myId: string) {
         const data = new Uint8Array(analyser.frequencyBinCount);
 
         timer = setInterval(() => {
+          if (audioCtx && audioCtx.state === "suspended") {
+            audioCtx.resume().catch(() => {});
+          }
           analyser.getByteFrequencyData(data);
           let sum = 0;
           for (let i = 0; i < data.length; i++) sum += data[i];
           const avg = sum / data.length;
-          const speakingNow = avg > 16;
+          const speakingNow = avg > 12;
 
           if (speakingNow !== lastSentSpeaking) {
             lastSentSpeaking = speakingNow;
+            setSpeakingMap((prev) => ({ ...prev, [myId]: speakingNow }));
             set(ref(db, `rooms/${roomId}/voicePeers/${myId}`), {
               id: myId,
               micOn: true,
@@ -291,7 +467,7 @@ export function useVoiceChat(roomId: string, myId: string) {
               updatedAt: Date.now(),
             }).catch(() => {});
           }
-        }, 260);
+        }, 220);
       }
     } catch {}
 
@@ -303,14 +479,27 @@ export function useVoiceChat(roomId: string, myId: string) {
 
   const toggleMic = useCallback(async () => {
     setMicError(null);
+    tryPlayAllRemoteAudio();
+
     if (micOnRef.current) {
-      // Tắt Mic
+      // Tắt Mic: Gỡ track gửi đi nhưng GIỮ kết nối nghe với người khác trong phòng!
       micOnRef.current = false;
       setMicOn(false);
+      setSpeakingMap((prev) => ({ ...prev, [myId]: false }));
+
+      Object.values(pcsRef.current).forEach((pc) => {
+        pc.getSenders().forEach((sender) => {
+          if (sender.track && sender.track.kind === "audio") {
+            sender.replaceTrack(null).catch(() => {});
+          }
+        });
+      });
+
       if (localStreamRef.current) {
         localStreamRef.current.getTracks().forEach((t) => t.stop());
         localStreamRef.current = null;
       }
+
       if (roomId && myId) {
         set(ref(db, `rooms/${roomId}/voicePeers/${myId}`), {
           id: myId,
@@ -319,18 +508,20 @@ export function useVoiceChat(roomId: string, myId: string) {
           updatedAt: Date.now(),
         }).catch(() => {});
       }
-      // Renegotiate / đóng đường gửi của mình nhưng vẫn sẵn sàng nhận chiều nghe
-      Object.keys(peersMetaRef.current).forEach((pid) => {
-        if (pid !== myId && peersMetaRef.current[pid]?.micOn) {
-          // Giữ nguyên nếu họ đang nói với mình, hoặc gọi lại không có track mic
-        } else if (pid !== myId) {
-          cleanupPeer(pid);
-        }
-      });
       return;
     }
 
     // Bật Mic
+    if (
+      typeof window !== "undefined" &&
+      !window.isSecureContext &&
+      window.location.hostname !== "localhost" &&
+      window.location.hostname !== "127.0.0.1"
+    ) {
+      setMicError("Micro yêu cầu truy cập qua HTTPS hoặc localhost.");
+      return;
+    }
+
     if (
       typeof navigator === "undefined" ||
       !navigator.mediaDevices?.getUserMedia
@@ -340,13 +531,20 @@ export function useVoiceChat(roomId: string, myId: string) {
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        });
+      } catch {
+        // Fallback nếu thiết bị thu âm không hỗ trợ các constraint nâng cao
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
+
       localStreamRef.current = stream;
       micOnRef.current = true;
       setMicOn(true);
@@ -360,16 +558,38 @@ export function useVoiceChat(roomId: string, myId: string) {
         });
       }
 
-      // Kết nối tới tất cả người chơi đang có mặt trong phòng
+      // Đính kèm track âm thanh mới hoặc đàm phán lại tới tất cả người chơi đang ở trong phòng
       Object.keys(peersMetaRef.current).forEach((pid) => {
-        if (pid !== myId) {
-          callPeer(pid);
+        if (pid === myId) return;
+        const existingPc = pcsRef.current[pid];
+        if (existingPc && existingPc.connectionState === "connected") {
+          const needsRenegotiation = ensureLocalTrackAttached(existingPc);
+          if (needsRenegotiation) {
+            negotiatePeer(pid);
+          }
+        } else {
+          negotiatePeer(pid);
         }
       });
-    } catch {
-      setMicError("Không thể mở Micro (hãy cấp quyền Micro trên trình duyệt).");
+    } catch (err) {
+      const errName = (err as { name?: string })?.name || "";
+      if (errName === "NotAllowedError" || errName === "PermissionDeniedError") {
+        setMicError(
+          "Trình duyệt đang chặn Micro — hãy bấm biểu tượng ổ khóa trên thanh địa chỉ để Cho phép Micro."
+        );
+      } else if (errName === "NotFoundError" || errName === "DevicesNotFoundError") {
+        setMicError("Không tìm thấy thiết bị Micro nào trên máy của bạn.");
+      } else {
+        setMicError("Không thể bật Micro — vui lòng kiểm tra quyền Micro trên trình duyệt.");
+      }
     }
-  }, [callPeer, cleanupPeer, myId, roomId]);
+  }, [
+    ensureLocalTrackAttached,
+    myId,
+    negotiatePeer,
+    roomId,
+    tryPlayAllRemoteAudio,
+  ]);
 
   return {
     micOn,

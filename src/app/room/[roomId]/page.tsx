@@ -55,11 +55,13 @@ import {
   rollDiceAndMove,
   selectTaiXiuTarget,
   sellHouse,
+  sellPropertyToBank,
   shakeBowlForRoll,
   skipBuying,
   stepBotActions,
   submitTaiXiuChoice,
   toggleMortgage,
+  togglePauseGame,
   useJailFreeCard,
   waitInPrison,
 } from "@/engine/gameEngine";
@@ -69,6 +71,7 @@ import {
   Bot,
   Camera,
   Check,
+  Clock,
   Coins,
   Copy,
   Crown,
@@ -87,6 +90,7 @@ import {
   Monitor,
   Palette,
   Palmtree,
+  Pause,
   Plane,
   Play,
   RotateCcw,
@@ -151,10 +155,17 @@ function normalizeGameState(raw?: GameState | null): GameState | null {
     lastEvent: raw.lastEvent || null,
     lastMove: raw.lastMove || null,
     pendingMove: raw.pendingMove || null,
+    lastLanded: raw.lastLanded || null,
     lastPurchased: raw.lastPurchased || null,
     lastFullSet: raw.lastFullSet || null,
     lastDefeat: raw.lastDefeat || null,
     turnDeadline: raw.turnDeadline || null,
+    paused: Boolean(raw.paused),
+    pausedBy: raw.pausedBy || null,
+    pausedRemainingMs: raw.pausedRemainingMs || null,
+    pauseStartedAt: raw.pauseStartedAt || null,
+    pausedAccumulatedMs: raw.pausedAccumulatedMs || 0,
+    startedAt: raw.startedAt || 0,
     auction: raw.auction
       ? {
           ...raw.auction,
@@ -166,8 +177,21 @@ function normalizeGameState(raw?: GameState | null): GameState | null {
       ...t,
       offerTileIds: t.offerTileIds || [],
       requestTileIds: t.requestTileIds || [],
+      offerJailCards: t.offerJailCards || 0,
+      requestJailCards: t.requestJailCards || 0,
     })),
   };
+}
+
+function formatPlayDuration(totalSec: number): string {
+  const safe = Math.max(0, Math.floor(totalSec));
+  const h = Math.floor(safe / 3600);
+  const m = Math.floor((safe % 3600) / 60);
+  const s = safe % 60;
+  if (h > 0) {
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  }
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
 function sanitizeForFirebase<T>(data: T): T {
@@ -207,6 +231,10 @@ function RoomContent() {
   const [chatHeightPx, setChatHeightPx] = useState<number | null>(null);
   const [boardScale, setBoardScale] = useState<number>(1);
   const [boardOffsetY, setBoardOffsetY] = useState<number>(0);
+  const [cashDraft, setCashDraft] = useState<string | null>(null);
+  const [matchElapsedSec, setMatchElapsedSec] = useState<number>(0);
+  const [totalPlayedSec, setTotalPlayedSec] = useState<number>(0);
+  const [typingTick, setTypingTick] = useState<number>(0);
 
   // Hoạt ảnh +Tiền / -Tiền bay mượt cạnh số tiền của từng người chơi (chuẩn video!)
   const [moneyPopups, setMoneyPopups] = useState<
@@ -220,6 +248,10 @@ function RoomContent() {
 
   const lastStateSigRef = useRef<string | null>(null);
   const prevMoneyMapRef = useRef<Record<string, number> | null>(null);
+  const seenTradeIdsRef = useRef<Set<string> | null>(null);
+  const lastTypingSentRef = useRef<number>(0);
+  const typingIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const totalPlayedSecRef = useRef<number>(0);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const avatarFileInputRef = useRef<HTMLInputElement | null>(null);
   const leavingIntentionallyRef = useRef(false);
@@ -238,6 +270,11 @@ function RoomContent() {
       (localStorage.getItem("ctp_ui_theme") as UIThemeId) || "purple";
     const savedSkin =
       (localStorage.getItem("ctp_dice_skin") as DiceSkin) || "ivory";
+    const savedTotalSec = Math.max(
+      0,
+      Number(localStorage.getItem("ctp_total_played_sec") || "0") || 0
+    );
+    totalPlayedSecRef.current = savedTotalSec;
 
     document.documentElement.setAttribute("data-theme", savedTheme);
     setMyId(id);
@@ -246,6 +283,7 @@ function RoomContent() {
     setMyAvatar(savedAvatar);
     setUiTheme(savedTheme);
     setDiceSkin(savedSkin);
+    setTotalPlayedSec(savedTotalSec);
   }, []);
 
   // Tự nhả trạng thái trong suốt ngay khi người chơi thả chuột / ngón tay sau khi kéo thanh trượt Cài đặt
@@ -332,11 +370,14 @@ function RoomContent() {
 
     const myPresenceRef = ref(db, `rooms/${roomId}/presence/${myId}`);
     const myLobbyRef = ref(db, `rooms/${roomId}/lobbyPlayers/${myId}`);
+    const myTypingRef = ref(db, `rooms/${roomId}/typing/${myId}`);
 
     const dcPresence = onDisconnect(myPresenceRef);
     const dcLobby = onDisconnect(myLobbyRef);
+    const dcTyping = onDisconnect(myTypingRef);
     dcPresence.remove().catch(() => {});
     dcLobby.remove().catch(() => {});
+    dcTyping.remove().catch(() => {});
 
     const writeHeartbeat = () => {
       if (!leavingIntentionallyRef.current) {
@@ -350,9 +391,75 @@ function RoomContent() {
       clearInterval(hbInterval);
       dcPresence.cancel().catch(() => {});
       dcLobby.cancel().catch(() => {});
+      dcTyping.cancel().catch(() => {});
       remove(myPresenceRef).catch(() => {});
+      remove(myTypingRef).catch(() => {});
     };
   }, [roomId, myId]);
+
+  // ĐẾM THỜI GIAN THỰC ĐANG CHƠI (VÁN HIỆN TẠI) + TỔNG THỜI GIAN ĐÃ CHƠI TÍCH LŨY
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setTypingTick((t) => t + 1);
+      const gs = normalizeGameState(room?.gameState);
+      if (gs && gs.phase === "playing") {
+        if (gs.startedAt && gs.startedAt > 0) {
+          const currentPauseDelta =
+            gs.paused && gs.pauseStartedAt
+              ? Math.max(0, Date.now() - gs.pauseStartedAt)
+              : 0;
+          const activeMs = Math.max(
+            0,
+            Date.now() -
+              gs.startedAt -
+              (gs.pausedAccumulatedMs || 0) -
+              currentPauseDelta
+          );
+          setMatchElapsedSec(Math.floor(activeMs / 1000));
+        }
+        if (!gs.paused) {
+          const nextTotal = totalPlayedSecRef.current + 1;
+          totalPlayedSecRef.current = nextTotal;
+          setTotalPlayedSec(nextTotal);
+          localStorage.setItem("ctp_total_played_sec", String(nextTotal));
+        }
+      } else if (!gs) {
+        setMatchElapsedSec(0);
+      }
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [room?.gameState]);
+
+  // LẬP TỨC BẬT CỬA SỔ GIAO DỊCH KHI CÓ NGƯỜI GỬI TRADE TỚI MÌNH!
+  useEffect(() => {
+    const gs = normalizeGameState(room?.gameState);
+    if (!gs || !myId) {
+      seenTradeIdsRef.current = null;
+      return;
+    }
+
+    if (seenTradeIdsRef.current === null) {
+      seenTradeIdsRef.current = new Set(gs.trades.map((t) => t.id));
+      const recentIncoming = gs.trades.find(
+        (t) => t.toPlayerId === myId && Date.now() - t.createdAt < 10_000
+      );
+      if (recentIncoming) {
+        setViewingTradeId(recentIncoming.id);
+      }
+      return;
+    }
+
+    for (const tr of gs.trades) {
+      if (!seenTradeIdsRef.current.has(tr.id)) {
+        seenTradeIdsRef.current.add(tr.id);
+        if (tr.toPlayerId === myId) {
+          setViewingTradeId(tr.id);
+          sound.play("trade");
+        }
+      }
+    }
+  }, [room?.gameState, myId]);
 
   // Lắng nghe dữ liệu phòng + Bắt chênh lệch +Tiền / -Tiền để bắn hoạt ảnh mượt!
   useEffect(() => {
@@ -805,21 +912,78 @@ function RoomContent() {
     await pushGameState(initial);
   };
 
+  const clearMyTyping = () => {
+    if (typingIdleTimerRef.current) {
+      clearTimeout(typingIdleTimerRef.current);
+      typingIdleTimerRef.current = null;
+    }
+    lastTypingSentRef.current = 0;
+    if (roomId && myId) {
+      remove(ref(db, `rooms/${roomId}/typing/${myId}`)).catch(() => {});
+    }
+  };
+
+  const handleChatInputChange = (val: string) => {
+    setChatInput(val);
+    if (!roomId || !myId) return;
+    if (!val.trim()) {
+      clearMyTyping();
+      return;
+    }
+
+    const now = Date.now();
+    if (now - lastTypingSentRef.current > 1300) {
+      lastTypingSentRef.current = now;
+      const me = room.lobbyPlayers?.[myId];
+      set(ref(db, `rooms/${roomId}/typing/${myId}`), {
+        name: me?.name || myInGamePlayer?.name || myName || "Người chơi",
+        color: me?.color || myInGamePlayer?.color || myColor || "#9d8df1",
+        updatedAt: now,
+      }).catch(() => {});
+    }
+
+    if (typingIdleTimerRef.current) clearTimeout(typingIdleTimerRef.current);
+    typingIdleTimerRef.current = setTimeout(() => {
+      clearMyTyping();
+    }, 3600);
+  };
+
   const handleSendChat = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = chatInput.trim();
     if (!text) return;
+    clearMyTyping();
     const me = room.lobbyPlayers?.[myId];
     const msgRef = push(ref(db, `rooms/${roomId}/chat`));
     await set(msgRef, {
       id: msgRef.key || Date.now().toString(),
-      senderName: me?.name || myName || "Khách",
-      senderColor: me?.color || "#9d8df1",
+      senderName: me?.name || myInGamePlayer?.name || myName || "Khách",
+      senderColor: me?.color || myInGamePlayer?.color || "#9d8df1",
       text,
       createdAt: Date.now(),
     });
     setChatInput("");
   };
+
+  const handleTogglePause = async () => {
+    if (!gameState || gameState.phase !== "playing") return;
+    if (!amIAlive && !isHost) return;
+    sound.playClick();
+    const actor =
+      myInGamePlayer?.name ||
+      room.lobbyPlayers?.[myId]?.name ||
+      myName ||
+      "Người chơi";
+    await pushGameState(togglePauseGame(gameState, actor));
+  };
+
+  void typingTick;
+  const activeTypers = Object.entries(room.typing || {})
+    .filter(
+      ([uid, info]) =>
+        uid !== myId && Boolean(info?.name) && Date.now() - (info?.updatedAt || 0) < 4200
+    )
+    .map(([, info]) => info);
 
   const handleCopyInvite = () => {
     navigator.clipboard.writeText(window.location.href);
@@ -1040,6 +1204,28 @@ function RoomContent() {
                 <SlidersHorizontal className="h-4 w-4" />
               </button>
 
+              {gameState && gameState.phase === "playing" && (amIAlive || isHost) && (
+                <button
+                  onClick={handleTogglePause}
+                  title={
+                    gameState.paused
+                      ? "Tiếp tục trận đấu"
+                      : "Tạm dừng trận đấu"
+                  }
+                  className={`rounded-xl p-2 transition ${
+                    gameState.paused
+                      ? "bg-amber-500 text-[#120d1d] shadow-[0_0_14px_rgba(245,158,11,0.55)]"
+                      : "theme-sub text-amber-300 hover:brightness-110"
+                  }`}
+                >
+                  {gameState.paused ? (
+                    <Play className="h-4 w-4 fill-current" />
+                  ) : (
+                    <Pause className="h-4 w-4" />
+                  )}
+                </button>
+              )}
+
               {gameState && isHost && (
                 <button
                   onClick={handleResetToLobby}
@@ -1049,6 +1235,23 @@ function RoomContent() {
                   <RotateCcw className="h-4 w-4" />
                 </button>
               )}
+            </div>
+
+            {/* HIỂN THỊ THỜI GIAN THỰC ĐANG CHƠI + TỔNG THỜI GIAN ĐÃ CHƠI */}
+            <div className="theme-sub flex items-center justify-between rounded-xl border px-2.5 py-1.5 text-[10px] font-semibold text-gray-300">
+              <span className="inline-flex items-center gap-1">
+                <Clock className="h-3 w-3 text-emerald-400" />
+                <span>Ván này:</span>
+                <b className="font-mono text-emerald-400">
+                  {formatPlayDuration(matchElapsedSec)}
+                </b>
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span>Tổng chơi:</span>
+                <b className="font-mono text-purple-300">
+                  {formatPlayDuration(totalPlayedSec)}
+                </b>
+              </span>
             </div>
 
             {micError && (
@@ -1156,10 +1359,38 @@ function RoomContent() {
               )}
               <div ref={chatEndRef} />
             </div>
+
+            {/* HIỆN NGƯỜI ĐANG SOẠN TIN NHẮN */}
+            {activeTypers.length > 0 && (
+              <div className="mt-1.5 flex items-center gap-1.5 truncate px-1 text-[10px] font-semibold text-purple-300">
+                <span className="inline-flex items-center gap-0.5">
+                  <span className="h-1.5 w-1.5 rounded-full bg-purple-400 animate-bounce" />
+                  <span
+                    style={{ animationDelay: "120ms" }}
+                    className="h-1.5 w-1.5 rounded-full bg-purple-400 animate-bounce"
+                  />
+                  <span
+                    style={{ animationDelay: "240ms" }}
+                    className="h-1.5 w-1.5 rounded-full bg-purple-400 animate-bounce"
+                  />
+                </span>
+                <span className="truncate">
+                  <b
+                    style={{ color: activeTypers[0].color }}
+                    className="font-extrabold"
+                  >
+                    {activeTypers.map((t) => t.name).join(", ")}
+                  </b>{" "}
+                  đang soạn tin nhắn...
+                </span>
+              </div>
+            )}
+
             <form onSubmit={handleSendChat} className="mt-2 flex gap-1.5">
               <input
                 value={chatInput}
-                onChange={(e) => setChatInput(e.target.value)}
+                onChange={(e) => handleChatInputChange(e.target.value)}
+                onBlur={clearMyTyping}
                 placeholder="Nhắn tin..."
                 className="theme-sub flex-1 rounded-xl border px-3 py-2 text-xs text-white focus:border-purple-400 focus:outline-none"
               />
@@ -1196,6 +1427,29 @@ function RoomContent() {
             boardScale={boardScale}
             boardOffsetY={boardOffsetY}
             diceSkin={diceSkin}
+            remoteBowlDrag={
+              room.bowlDrag
+                ? { x: room.bowlDrag.x, y: room.bowlDrag.y }
+                : null
+            }
+            onDragBowlMove={(pos) => {
+              if (!isMyTurn) return;
+              set(
+                ref(db, `rooms/${roomId}/bowlDrag`),
+                pos ? { x: pos.x, y: pos.y, updatedAt: Date.now() } : null
+              ).catch(() => {});
+            }}
+            remoteDuelBowlDrag={
+              room.duelBowlDrag
+                ? { x: room.duelBowlDrag.x, y: room.duelBowlDrag.y }
+                : null
+            }
+            onDragDuelBowl={(pos) => {
+              set(
+                ref(db, `rooms/${roomId}/duelBowlDrag`),
+                pos ? { x: pos.x, y: pos.y, updatedAt: Date.now() } : null
+              ).catch(() => {});
+            }}
             hoveredPlayerId={hoveredPlayerId}
             onHoverPlayer={setHoveredPlayerId}
             selectedTile={selectedTile}
@@ -1204,6 +1458,7 @@ function RoomContent() {
             canControl={isMyTurn}
             onRoll={(manualBowl) => {
               if (!gameState || !isMyTurn) return;
+              set(ref(db, `rooms/${roomId}/bowlDrag`), null).catch(() => {});
               pushGameState(
                 manualBowl
                   ? shakeBowlForRoll(gameState)
@@ -1212,6 +1467,7 @@ function RoomContent() {
             }}
             onRevealBowl={() => {
               if (!gameState || !isMyTurn) return;
+              set(ref(db, `rooms/${roomId}/bowlDrag`), null).catch(() => {});
               pushGameState(revealBowlAndMove(gameState));
             }}
             onMovementComplete={() => {
@@ -1252,17 +1508,21 @@ function RoomContent() {
               gameState &&
               pushGameState(selectTaiXiuTarget(gameState, myId, dealerId))
             }
-            onSubmitDuelChoice={(choice) =>
-              gameState &&
-              pushGameState(submitTaiXiuChoice(gameState, myId, choice))
-            }
-            onRevealDuelBowl={() =>
-              gameState &&
-              pushGameState(revealTaiXiuBowl(gameState, myId))
-            }
-            onCloseDuel={() =>
-              gameState && pushGameState(closeTaiXiuDuel(gameState))
-            }
+            onSubmitDuelChoice={(choice) => {
+              if (!gameState) return;
+              set(ref(db, `rooms/${roomId}/duelBowlDrag`), null).catch(() => {});
+              pushGameState(submitTaiXiuChoice(gameState, myId, choice));
+            }}
+            onRevealDuelBowl={() => {
+              if (!gameState) return;
+              set(ref(db, `rooms/${roomId}/duelBowlDrag`), null).catch(() => {});
+              pushGameState(revealTaiXiuBowl(gameState, myId));
+            }}
+            onCloseDuel={() => {
+              if (!gameState) return;
+              set(ref(db, `rooms/${roomId}/duelBowlDrag`), null).catch(() => {});
+              pushGameState(closeTaiXiuDuel(gameState));
+            }}
             onBuildHouse={(tid) =>
               gameState &&
               canBuildNow &&
@@ -1271,11 +1531,17 @@ function RoomContent() {
             onSellHouse={(tid) =>
               gameState && isMyTurn && pushGameState(sellHouse(gameState, tid))
             }
+            onSellProperty={(tid) =>
+              gameState &&
+              isMyTurn &&
+              pushGameState(sellPropertyToBank(gameState, tid))
+            }
             onToggleMortgage={(tid) =>
               gameState &&
               isMyTurn &&
               pushGameState(toggleMortgage(gameState, tid))
             }
+            onTogglePause={handleTogglePause}
             onResetToLobby={handleResetToLobby}
           />
         </section>
@@ -1458,11 +1724,12 @@ function RoomContent() {
                       room.rules.startingCash !== cashRec.recommended && (
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            setCashDraft(null);
                             handleUpdateRules({
                               startingCash: cashRec.recommended,
-                            })
-                          }
+                            });
+                          }}
                           className="w-full rounded-lg bg-amber-400 py-1 text-[11px] font-black text-[#161026] hover:bg-amber-300 transition"
                         >
                           Áp dụng mức gợi ý {cashRec.recommendedTr} Tr (×1,5)
@@ -1472,18 +1739,34 @@ function RoomContent() {
 
                   <div className="flex items-center gap-2">
                     <input
-                      type="number"
-                      min={10}
-                      max={10000}
-                      step={5}
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="0"
                       disabled={!isHost}
-                      value={startingCashTr}
+                      value={
+                        cashDraft !== null ? cashDraft : String(startingCashTr)
+                      }
+                      onFocus={() => setCashDraft(String(startingCashTr))}
                       onChange={(e) => {
-                        const valTr = Math.max(
-                          10,
-                          Math.min(10000, Number(e.target.value) || 10)
-                        );
-                        handleUpdateRules({ startingCash: valTr * 1_000_000 });
+                        const digitsOnly = e.target.value.replace(/[^\d]/g, "");
+                        // Cho phép xóa trắng "" để gõ số mới, cho phép nhập "0", và tự bỏ số 0 ở đầu khi gõ tiếp số khác (VD "0" -> gõ "5" thành "5")!
+                        const cleaned =
+                          digitsOnly.length > 1
+                            ? digitsOnly.replace(/^0+/, "") || "0"
+                            : digitsOnly;
+                        setCashDraft(cleaned);
+                        if (cleaned !== "") {
+                          const valTr = Math.min(100000, Number(cleaned));
+                          handleUpdateRules({
+                            startingCash: valTr * 1_000_000,
+                          });
+                        }
+                      }}
+                      onBlur={() => {
+                        if (cashDraft === "") {
+                          handleUpdateRules({ startingCash: 0 });
+                        }
+                        setCashDraft(null);
                       }}
                       className="theme-sub w-full rounded-xl border px-3 py-1.5 text-xs font-bold text-amber-400 focus:border-purple-400 focus:outline-none disabled:opacity-60"
                     />
@@ -1494,15 +1777,16 @@ function RoomContent() {
 
                   {isHost && (
                     <div className="flex flex-wrap gap-1">
-                      {[60, 75, 90, 120, 150, 300].map((tr) => (
+                      {[0, 60, 75, 90, 120, 150, 300].map((tr) => (
                         <button
                           key={tr}
                           type="button"
-                          onClick={() =>
-                            handleUpdateRules({ startingCash: tr * 1_000_000 })
-                          }
+                          onClick={() => {
+                            setCashDraft(null);
+                            handleUpdateRules({ startingCash: tr * 1_000_000 });
+                          }}
                           className={`rounded-lg px-2 py-1 text-[10px] font-bold transition ${
-                            startingCashTr === tr
+                            startingCashTr === tr && cashDraft === null
                               ? "bg-[#7c4dff] text-white"
                               : "theme-sub text-gray-400 hover:text-white"
                           }`}
@@ -1802,6 +2086,8 @@ function RoomContent() {
 
                           <div className="text-emerald-400 font-medium">
                             {fromP?.name} đưa: {formatVNDShort(tr.offerMoney)}{" "}
+                            {(tr.offerJailCards || 0) > 0 &&
+                              `+ ${tr.offerJailCards} Vé ra tù `}
                             {tr.offerTileIds.length > 0 &&
                               `+ ${tr.offerTileIds
                                 .map((id) => currentMap.tiles[id]?.name)
@@ -1809,6 +2095,8 @@ function RoomContent() {
                           </div>
                           <div className="text-amber-400 font-medium">
                             {toP?.name} đưa: {formatVNDShort(tr.requestMoney)}{" "}
+                            {(tr.requestJailCards || 0) > 0 &&
+                              `+ ${tr.requestJailCards} Vé ra tù `}
                             {tr.requestTileIds.length > 0 &&
                               `+ ${tr.requestTileIds
                                 .map((id) => currentMap.tiles[id]?.name)
@@ -1984,11 +2272,26 @@ function RoomContent() {
                                   onClick={() =>
                                     pushGameState(sellHouse(gameState, t.id))
                                   }
-                                  className="rounded-lg bg-amber-600 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-amber-500"
+                                  className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-amber-500"
                                 >
-                                  - Bán cấp
+                                  <HouseSolidIcon className="h-3 w-3" />
+                                  <span>- Bán nhà</span>
                                 </button>
                               )}
+                              {prop.houses === 0 &&
+                                !prop.mortgaged &&
+                                !hasGroupHouses && (
+                                  <button
+                                    onClick={() =>
+                                      pushGameState(
+                                        sellPropertyToBank(gameState, t.id)
+                                      )
+                                    }
+                                    className="rounded-lg bg-rose-700 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-rose-600"
+                                  >
+                                    Bán đất (+50%)
+                                  </button>
+                                )}
                               {gameState.rules.mortgage &&
                                 prop.houses === 0 &&
                                 !hasGroupHouses && (
@@ -2312,7 +2615,15 @@ function RoomContent() {
           gameState={gameState}
           myId={myId}
           onClose={() => setShowTradeModal(false)}
-          onSubmit={(toId, offerMoney, reqMoney, offerTiles, reqTiles) => {
+          onSubmit={(
+            toId,
+            offerMoney,
+            reqMoney,
+            offerTiles,
+            reqTiles,
+            offerJailCards,
+            reqJailCards
+          ) => {
             pushGameState(
               createTradeOffer(
                 gameState,
@@ -2321,7 +2632,9 @@ function RoomContent() {
                 offerMoney,
                 reqMoney,
                 offerTiles,
-                reqTiles
+                reqTiles,
+                offerJailCards,
+                reqJailCards
               )
             );
           }}

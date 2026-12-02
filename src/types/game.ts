@@ -120,6 +120,8 @@ export interface TradeOffer {
   requestMoney: number;
   offerTileIds: number[];
   requestTileIds: number[];
+  offerJailCards?: number;
+  requestJailCards?: number;
   createdAt: number;
 }
 
@@ -172,6 +174,14 @@ export interface LastPurchaseInfo {
   color: string;
 }
 
+export interface LastLandedInfo {
+  id: string;
+  tileId: number;
+  playerId: string;
+  playerName: string;
+  color: string;
+}
+
 export interface LastFullSetInfo {
   id: string;
   playerId: string;
@@ -211,6 +221,12 @@ export interface GameState {
     | "duel"
     | "end";
   turnDeadline: number | null;
+  paused?: boolean;
+  pausedBy?: string | null;
+  pausedRemainingMs?: number | null;
+  pauseStartedAt?: number | null;
+  pausedAccumulatedMs?: number;
+  startedAt?: number;
   vacationPot: number;
   chanceIndex?: number;
   treasureIndex?: number;
@@ -223,6 +239,7 @@ export interface GameState {
   lastEvent?: SoundEventName | null;
   lastMove?: LastMoveInfo | null;
   pendingMove?: PendingMoveInfo | null;
+  lastLanded?: LastLandedInfo | null;
   lastPurchased?: LastPurchaseInfo | null;
   lastFullSet?: LastFullSetInfo | null;
   lastDefeat?: LastDefeatNotice | null;

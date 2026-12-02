@@ -415,7 +415,7 @@ body {
 }
 
 .animate-fullset-banner {
-  animation: fullset-celebrate-pop 4.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: fullset-celebrate-pop 5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .animate-iso-grid {

@@ -3,10 +3,10 @@
 import React, { useState } from "react";
 import { GameMap, GameState, TradeOffer } from "@/types/game";
 import { formatVNDFull, formatVNDShort } from "@/lib/format";
-import { groupHasAnyHouses } from "@/engine/gameEngine";
+import { JAIL_FINE, groupHasAnyHouses } from "@/engine/gameEngine";
 import PlayerAvatar from "./PlayerAvatar";
 import { HouseSolidIcon, UtilityVectorIcon } from "./Board";
-import { X, ArrowLeftRight, Eye, Lock, Plane } from "lucide-react";
+import { X, ArrowLeftRight, Eye, Lock, Plane, KeyRound } from "lucide-react";
 
 interface TradeModalProps {
   map: GameMap;
@@ -18,7 +18,9 @@ interface TradeModalProps {
     offerMoney: number,
     requestMoney: number,
     offerTileIds: number[],
-    requestTileIds: number[]
+    requestTileIds: number[],
+    offerJailCards: number,
+    requestJailCards: number
   ) => void;
 }
 
@@ -37,12 +39,16 @@ export default function TradeModal({
   const [requestTr, setRequestTr] = useState<number>(0);
   const [offerTiles, setOfferTiles] = useState<number[]>([]);
   const [requestTiles, setRequestTiles] = useState<number[]>([]);
+  const [offerJailCards, setOfferJailCards] = useState<number>(0);
+  const [requestJailCards, setRequestJailCards] = useState<number>(0);
 
   if (!me || others.length === 0) return null;
 
   const target = others.find((p) => p.id === targetId) || others[0];
   const maxMyTr = Math.max(0, Math.floor(me.money / 1_000_000));
   const maxTheirTr = Math.max(0, Math.floor(target.money / 1_000_000));
+  const maxMyJailCards = Math.max(0, me.jailFreeCards || 0);
+  const maxTheirJailCards = Math.max(0, target.jailFreeCards || 0);
 
   const myTiles = map.tiles.filter(
     (t) => gameState.properties[t.id]?.ownerId === me.id
@@ -61,17 +67,26 @@ export default function TradeModal({
 
   const safeOfferTr = Math.min(maxMyTr, Math.max(0, offerTr));
   const safeReqTr = Math.min(maxTheirTr, Math.max(0, requestTr));
+  const safeOfferCards = Math.min(maxMyJailCards, Math.max(0, offerJailCards));
+  const safeReqCards = Math.min(
+    maxTheirJailCards,
+    Math.max(0, requestJailCards)
+  );
 
   const offerTotalValue =
     safeOfferTr * 1_000_000 +
+    safeOfferCards * JAIL_FINE +
     offerTiles.reduce((s, id) => s + (map.tiles[id]?.price || 0), 0);
   const reqTotalValue =
     safeReqTr * 1_000_000 +
+    safeReqCards * JAIL_FINE +
     requestTiles.reduce((s, id) => s + (map.tiles[id]?.price || 0), 0);
 
   const isEmptyTrade =
     safeOfferTr <= 0 &&
     safeReqTr <= 0 &&
+    safeOfferCards <= 0 &&
+    safeReqCards <= 0 &&
     offerTiles.length === 0 &&
     requestTiles.length === 0;
 
@@ -82,7 +97,9 @@ export default function TradeModal({
       safeOfferTr * 1_000_000,
       safeReqTr * 1_000_000,
       offerTiles,
-      requestTiles
+      requestTiles,
+      safeOfferCards,
+      safeReqCards
     );
     onClose();
   };
@@ -112,6 +129,7 @@ export default function TradeModal({
                 setTargetId(p.id);
                 setRequestTiles([]);
                 setRequestTr(0);
+                setRequestJailCards(0);
               }}
               className={`flex items-center gap-2 rounded-2xl border px-3 py-1.5 font-semibold transition ${
                 target.id === p.id
@@ -127,12 +145,18 @@ export default function TradeModal({
               />
               <span>{p.name}</span>
               <span className="text-amber-300">({formatVNDShort(p.money)})</span>
+              {(p.jailFreeCards || 0) > 0 && (
+                <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                  <KeyRound className="h-2.5 w-2.5" />
+                  {p.jailFreeCards}
+                </span>
+              )}
             </button>
           ))}
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {/* CỘT TRÁI: BẠN ĐƯA (THANH GẠT TIỀN!) */}
+          {/* CỘT TRÁI: BẠN ĐƯA */}
           <div className="theme-sub rounded-2xl border border-white/10 bg-[#1c1630] p-3.5 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-emerald-400">
@@ -168,9 +192,46 @@ export default function TradeModal({
               </div>
             </div>
 
+            {/* VÉ RA TÙ MIỄN PHÍ ĐƯA RA */}
+            <div className="flex items-center justify-between rounded-xl border border-white/10 bg-black/25 px-3 py-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-200">
+                <KeyRound className="h-3.5 w-3.5 text-emerald-400" />
+                Vé ra tù ({maxMyJailCards} vé):
+              </span>
+              {maxMyJailCards > 0 ? (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOfferJailCards(Math.max(0, safeOfferCards - 1))
+                    }
+                    className="h-6 w-6 rounded-lg bg-white/10 font-black text-white hover:bg-white/20"
+                  >
+                    -
+                  </button>
+                  <span className="min-w-[24px] text-center font-black text-emerald-300">
+                    {safeOfferCards}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOfferJailCards(
+                        Math.min(maxMyJailCards, safeOfferCards + 1)
+                      )
+                    }
+                    className="h-6 w-6 rounded-lg bg-emerald-600 font-black text-white hover:bg-emerald-500"
+                  >
+                    +
+                  </button>
+                </div>
+              ) : (
+                <span className="text-[11px] text-gray-500">Chưa có vé</span>
+              )}
+            </div>
+
             <div className="space-y-1.5">
               <div className="text-[11px] text-gray-400">Chọn tài sản đưa ra:</div>
-              <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+              <div className="max-h-44 space-y-1.5 overflow-y-auto pr-1">
                 {myTiles.length === 0 ? (
                   <p className="text-[11px] text-gray-500">Bạn chưa sở hữu đất.</p>
                 ) : (
@@ -241,7 +302,7 @@ export default function TradeModal({
             </div>
           </div>
 
-          {/* CỘT PHẢI: BẠN NHẬN (THANH GẠT TIỀN!) */}
+          {/* CỘT PHẢI: BẠN NHẬN */}
           <div className="theme-sub rounded-2xl border border-white/10 bg-[#1c1630] p-3.5 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-purple-300">
@@ -277,11 +338,48 @@ export default function TradeModal({
               </div>
             </div>
 
+            {/* VÉ RA TÙ MIỄN PHÍ MUỐN NHẬN */}
+            <div className="flex items-center justify-between rounded-xl border border-white/10 bg-black/25 px-3 py-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-purple-200">
+                <KeyRound className="h-3.5 w-3.5 text-purple-400" />
+                Vé ra tù ({maxTheirJailCards} vé):
+              </span>
+              {maxTheirJailCards > 0 ? (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRequestJailCards(Math.max(0, safeReqCards - 1))
+                    }
+                    className="h-6 w-6 rounded-lg bg-white/10 font-black text-white hover:bg-white/20"
+                  >
+                    -
+                  </button>
+                  <span className="min-w-[24px] text-center font-black text-purple-300">
+                    {safeReqCards}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRequestJailCards(
+                        Math.min(maxTheirJailCards, safeReqCards + 1)
+                      )
+                    }
+                    className="h-6 w-6 rounded-lg bg-purple-600 font-black text-white hover:bg-purple-500"
+                  >
+                    +
+                  </button>
+                </div>
+              ) : (
+                <span className="text-[11px] text-gray-500">Chưa có vé</span>
+              )}
+            </div>
+
             <div className="space-y-1.5">
               <div className="text-[11px] text-gray-400">
                 Chọn tài sản muốn nhận:
               </div>
-              <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+              <div className="max-h-44 space-y-1.5 overflow-y-auto pr-1">
                 {theirTiles.length === 0 ? (
                   <p className="text-[11px] text-gray-500">
                     {target.name} chưa sở hữu đất.
@@ -411,10 +509,17 @@ export function TradeViewModal({
     .map((id) => map.tiles[id])
     .filter(Boolean);
 
+  const offerCards = Math.max(0, trade.offerJailCards || 0);
+  const reqCards = Math.max(0, trade.requestJailCards || 0);
+
   const offerTotal =
-    trade.offerMoney + offerTiles.reduce((s, t) => s + (t.price || 0), 0);
+    trade.offerMoney +
+    offerCards * JAIL_FINE +
+    offerTiles.reduce((s, t) => s + (t.price || 0), 0);
   const reqTotal =
-    trade.requestMoney + reqTiles.reduce((s, t) => s + (t.price || 0), 0);
+    trade.requestMoney +
+    reqCards * JAIL_FINE +
+    reqTiles.reduce((s, t) => s + (t.price || 0), 0);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
@@ -423,6 +528,11 @@ export function TradeViewModal({
           <div className="flex items-center gap-2 text-base font-bold text-white">
             <Eye className="h-5 w-5 text-purple-400" />
             <span>Chi tiết Giao dịch</span>
+            {isRecipient && (
+              <span className="rounded-full bg-emerald-500/20 border border-emerald-400/40 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                Đề nghị mới cho bạn!
+              </span>
+            )}
             {isSpectator && (
               <span className="rounded-full bg-amber-400/15 border border-amber-400/40 px-2.5 py-0.5 text-[10px] font-bold text-amber-300">
                 Chỉ xem
@@ -463,8 +573,18 @@ export function TradeViewModal({
               </b>
             </div>
 
+            {offerCards > 0 && (
+              <div className="flex items-center justify-between rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3 py-2 text-xs font-bold text-emerald-200">
+                <span className="inline-flex items-center gap-1.5">
+                  <KeyRound className="h-3.5 w-3.5 text-emerald-300" />
+                  Vé Ra Tù Miễn Phí
+                </span>
+                <span className="text-emerald-300">×{offerCards}</span>
+              </div>
+            )}
+
             <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
-              {offerTiles.length === 0 ? (
+              {offerTiles.length === 0 && offerCards === 0 ? (
                 <p className="text-[11px] text-gray-500">Không kèm nhà đất.</p>
               ) : (
                 offerTiles.map((t) => (
@@ -526,8 +646,18 @@ export function TradeViewModal({
               </b>
             </div>
 
+            {reqCards > 0 && (
+              <div className="flex items-center justify-between rounded-xl border border-purple-400/35 bg-purple-500/15 px-3 py-2 text-xs font-bold text-purple-200">
+                <span className="inline-flex items-center gap-1.5">
+                  <KeyRound className="h-3.5 w-3.5 text-purple-300" />
+                  Vé Ra Tù Miễn Phí
+                </span>
+                <span className="text-purple-300">×{reqCards}</span>
+              </div>
+            )}
+
             <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
-              {reqTiles.length === 0 ? (
+              {reqTiles.length === 0 && reqCards === 0 ? (
                 <p className="text-[11px] text-gray-500">Không kèm nhà đất.</p>
               ) : (
                 reqTiles.map((t) => (

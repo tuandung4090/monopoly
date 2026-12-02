@@ -17,6 +17,18 @@ export interface ChatMessage {
   createdAt: number;
 }
 
+export interface BowlDragSync {
+  x: number;
+  y: number;
+  updatedAt: number;
+}
+
+export interface TypingStatus {
+  name: string;
+  color: string;
+  updatedAt: number;
+}
+
 export interface RoomData {
   id: string;
   hostId: string;
@@ -25,6 +37,9 @@ export interface RoomData {
   rules: GameRules;
   lobbyPlayers?: Record<string, LobbyPlayer>;
   presence?: Record<string, number>;
+  typing?: Record<string, TypingStatus> | null;
+  bowlDrag?: BowlDragSync | null;
+  duelBowlDrag?: BowlDragSync | null;
   gameState?: GameState | null;
   chat?: Record<string, ChatMessage>;
   createdAt: number;

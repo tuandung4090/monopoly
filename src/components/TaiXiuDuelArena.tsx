@@ -12,12 +12,21 @@ import {
   RealisticObsidianDish,
   RealisticRedLacquerBowl,
 } from "./Dice3D";
-import { Crosshair, Crown, Flame, ShieldAlert, Sparkles, Swords } from "lucide-react";
+import {
+  Crosshair,
+  Crown,
+  Flame,
+  ShieldAlert,
+  Sparkles,
+  Swords,
+} from "lucide-react";
 
 interface TaiXiuDuelArenaProps {
   gameState: GameState;
   myId: string;
   diceSkin?: DiceSkin;
+  remoteDuelBowlDrag?: { x: number; y: number } | null;
+  onDragDuelBowl?: (offset: { x: number; y: number } | null) => void;
   onSelectTarget: (dealerId: string) => void;
   onSubmitChoice: (choice: TaiXiuChoice) => void;
   onRevealBowl: () => void;
@@ -35,6 +44,8 @@ export default function TaiXiuDuelArena({
   gameState,
   myId,
   diceSkin = "ivory",
+  remoteDuelBowlDrag = null,
+  onDragDuelBowl,
   onSelectTarget,
   onSubmitChoice,
   onRevealBowl,
@@ -54,6 +65,7 @@ export default function TaiXiuDuelArena({
   });
   const [isDragging, setIsDragging] = useState(false);
 
+  const lastSyncSentRef = useRef<number>(0);
   const dragStartRef = useRef<{
     pointerX: number;
     pointerY: number;
@@ -75,7 +87,6 @@ export default function TaiXiuDuelArena({
     }
 
     if (duelStage === "squeeze") {
-      // Lắc 3 viên xúc xắc trong lòng đĩa đen -> chụp bát đỏ sơn mài xuống chờ người chơi nặn mở bát!
       sound.playBowlShake();
       const t0 = setTimeout(() => {
         setSpinSeq((s) => s + 1);
@@ -149,10 +160,16 @@ export default function TaiXiuDuelArena({
     ? gameState.players.find((p) => p.id === duel.winnerId)
     : null;
 
+  // Người mở bát điều khiển trực tiếp; Nhà Cái và toàn bộ phòng XEM CHUNG bát trượt thời gian thực!
+  const effectiveDragOffset = isChallenger
+    ? dragOffset
+    : remoteDuelBowlDrag || { x: 0, y: 0 };
+
   const triggerOpenBowl = () => {
     if (duel.stage !== "squeeze" || !isChallenger) return;
     setIsDragging(false);
     dragStartRef.current = null;
+    onDragDuelBowl?.(null);
     onRevealBowl();
   };
 
@@ -170,12 +187,19 @@ export default function TaiXiuDuelArena({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!isDragging || !dragStartRef.current) return;
+    if (!isDragging || !dragStartRef.current || !isChallenger) return;
     const nx =
       dragStartRef.current.baseX + (e.clientX - dragStartRef.current.pointerX);
     const ny =
       dragStartRef.current.baseY + (e.clientY - dragStartRef.current.pointerY);
-    setDragOffset({ x: nx, y: ny });
+    const nextPos = { x: Math.round(nx), y: Math.round(ny) };
+    setDragOffset(nextPos);
+
+    const now = Date.now();
+    if (now - lastSyncSentRef.current >= 45) {
+      lastSyncSentRef.current = now;
+      onDragDuelBowl?.(nextPos);
+    }
 
     if (Math.hypot(nx, ny) >= 102) {
       triggerOpenBowl();
@@ -183,8 +207,13 @@ export default function TaiXiuDuelArena({
   };
 
   const handlePointerUp = () => {
+    if (!isChallenger) return;
     setIsDragging(false);
     dragStartRef.current = null;
+    onDragDuelBowl?.({
+      x: Math.round(dragOffset.x),
+      y: Math.round(dragOffset.y),
+    });
   };
 
   const showRedBowl =
@@ -207,7 +236,6 @@ export default function TaiXiuDuelArena({
       }}
       className="animate-iso-enter absolute inset-1.5 z-40 flex flex-col items-center justify-between overflow-hidden rounded-2xl border-2 border-purple-400/60 p-4 sm:p-5 text-white shadow-[0_0_80px_rgba(168,85,247,0.65)] select-none"
     >
-      {/* Lưới không gian Lãnh Địa Tử Chiến kiểu Ulti ISO Valorant */}
       <div
         style={{
           backgroundImage:
@@ -219,7 +247,6 @@ export default function TaiXiuDuelArena({
       <div className="pointer-events-none absolute inset-y-4 left-3 w-1.5 rounded-full bg-gradient-to-b from-fuchsia-400 via-purple-500 to-cyan-400 opacity-75 shadow-[0_0_18px_#c084fc]" />
       <div className="pointer-events-none absolute inset-y-4 right-3 w-1.5 rounded-full bg-gradient-to-b from-fuchsia-400 via-purple-500 to-cyan-400 opacity-75 shadow-[0_0_18px_#c084fc]" />
 
-      {/* Header */}
       <div className="relative z-10 flex flex-col items-center space-y-1 text-center">
         <div className="inline-flex items-center gap-1.5 rounded-full border border-fuchsia-400/50 bg-fuchsia-500/20 px-3.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-fuchsia-200 shadow">
           <Swords className="h-3.5 w-3.5 text-fuchsia-300" /> Lãnh Địa Khế Ước 1v1 • TÀI XỈU NGAY
@@ -229,7 +256,6 @@ export default function TaiXiuDuelArena({
         </div>
       </div>
 
-      {/* GIAI ĐOẠN 1: NGƯỜI ĐẠP TRÚNG Ô CƠ HỘI CHỌN 1 ĐỐI THỦ ĐỂ BẮT LÀM NHÀ CÁI */}
       {duel.stage === "select_target" ? (
         <div className="relative z-10 my-auto flex w-full max-w-md flex-col items-center space-y-4 text-center">
           <div className="flex flex-col items-center space-y-1.5">
@@ -289,9 +315,7 @@ export default function TaiXiuDuelArena({
           )}
         </div>
       ) : (
-        /* GIAI ĐOẠN 2, 3 & 4: ĐẶT CỬA -> LẮC & NẶN MỞ BÁT ĐỎ -> KẾT QUẢ */
         <div className="relative z-10 flex w-full max-w-lg flex-1 flex-col items-center justify-around py-1">
-          {/* Thanh đối đầu NGƯỜI CHƠI ĐẶT CỬA vs NHÀ CÁI BỊ KÉO VÀO */}
           <div className="flex w-full items-center justify-between gap-2 rounded-2xl border border-purple-300/25 bg-black/40 px-4 py-2.5 backdrop-blur-md">
             <div className="flex items-center gap-2.5 min-w-0">
               <PlayerAvatar
@@ -342,7 +366,6 @@ export default function TaiXiuDuelArena({
             )}
           </div>
 
-          {/* ĐĨA ĐEN HOA VĂN CHÌM + 3 XÚC XẮC BO TRÒN + BÁT SƠN MÀI ĐỎ */}
           <div className="relative flex h-[198px] w-[198px] items-center justify-center my-1">
             {duel.stage === "revealed" && squeezePhase === "open" && (
               <div className="pointer-events-none absolute inset-1 rounded-full border-4 border-amber-300/80 shadow-[0_0_40px_rgba(251,191,36,0.8)] animate-dish-golden-burst" />
@@ -361,7 +384,7 @@ export default function TaiXiuDuelArena({
             {showRedBowl && (
               <RealisticRedLacquerBowl
                 sizePx={190}
-                dragOffset={dragOffset}
+                dragOffset={effectiveDragOffset}
                 animClass={bowlAnimClass}
                 canGrab={
                   duel.stage === "squeeze" &&
@@ -369,6 +392,11 @@ export default function TaiXiuDuelArena({
                   isChallenger
                 }
                 isDragging={isDragging}
+                spectatorSmooth={
+                  !isChallenger &&
+                  duel.stage === "squeeze" &&
+                  squeezePhase === "covered"
+                }
                 centerTitle={
                   duel.stage === "pick_choice"
                     ? "3 Xúc Xắc"
@@ -381,7 +409,7 @@ export default function TaiXiuDuelArena({
                     ? "Hãy chọn cửa cược"
                     : isChallenger
                     ? `Đã đặt ${labelOfChoice(duel.choice)} • Kéo bát!`
-                    : `${challenger.name} đang mở bát...`
+                    : `Xem trực tiếp ${challenger.name} mở bát`
                 }
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
@@ -390,7 +418,6 @@ export default function TaiXiuDuelArena({
             )}
           </div>
 
-          {/* KHU VỰC ĐẶT CỬA / NẶN MỞ BÁT / KẾT QUẢ */}
           {duel.stage === "pick_choice" ? (
             isChallenger ? (
               <div className="w-full space-y-2 text-center">
@@ -454,7 +481,7 @@ export default function TaiXiuDuelArena({
             ) : isChallenger ? (
               <div className="flex flex-col items-center space-y-2">
                 <div className="text-xs font-bold text-amber-200">
-                  Bạn đã chọn <b>{labelOfChoice(duel.choice)}</b> — Giữ kéo bát đỏ để nặn hoặc bấm mở ngay!
+                  Bạn đã chọn <b>{labelOfChoice(duel.choice)}</b> — Giữ kéo bát đỏ để nặn (cả phòng cùng xem trực tiếp)!
                 </div>
                 <button
                   type="button"
@@ -466,8 +493,9 @@ export default function TaiXiuDuelArena({
                 </button>
               </div>
             ) : (
-              <div className="rounded-2xl border border-amber-400/30 bg-black/45 px-4 py-2 text-xs font-bold text-amber-200 animate-pulse">
-                {challenger.name} đã chốt <b>{labelOfChoice(duel.choice)}</b> và đang nặn mở bát...
+              <div className="rounded-2xl border border-amber-400/30 bg-black/45 px-4 py-2 text-xs font-bold text-amber-200">
+                👀 Đang xem trực tiếp <b>{challenger.name}</b> nặn mở bát (đã đặt{" "}
+                <b>{labelOfChoice(duel.choice)}</b>)...
               </div>
             )
           ) : squeezePhase !== "open" ? (
@@ -475,7 +503,6 @@ export default function TaiXiuDuelArena({
               Đang mở bát công bố kết quả...
             </div>
           ) : (
-            /* KẾT QUẢ SAU KHI MỞ BÁT */
             <div className="flex w-full flex-col items-center space-y-2 text-center">
               <div className="inline-flex items-center gap-2 rounded-full border border-amber-300/50 bg-black/60 px-4 py-1 text-xs sm:text-sm font-black text-amber-300">
                 <Sparkles className="h-4 w-4" />

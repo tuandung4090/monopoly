@@ -6,6 +6,7 @@ import {
   GameState,
   LastDefeatNotice,
   LastFullSetInfo,
+  LastLandedInfo,
   TaiXiuChoice,
   Tile,
 } from "@/types/game";
@@ -38,8 +39,10 @@ import {
   KeyRound,
   Lock,
   Palmtree,
+  Pause,
   Percent,
   Plane,
+  Play,
   RadioTower,
   RotateCcw,
   Ship,
@@ -226,6 +229,10 @@ interface BoardProps {
   boardScale?: number;
   boardOffsetY?: number;
   diceSkin?: DiceSkin;
+  remoteBowlDrag?: { x: number; y: number } | null;
+  onDragBowlMove?: (offset: { x: number; y: number } | null) => void;
+  remoteDuelBowlDrag?: { x: number; y: number } | null;
+  onDragDuelBowl?: (offset: { x: number; y: number } | null) => void;
   hoveredPlayerId?: string | null;
   onHoverPlayer?: (playerId: string | null) => void;
   selectedTile: Tile | null;
@@ -250,7 +257,9 @@ interface BoardProps {
   onCloseDuel?: () => void;
   onBuildHouse?: (tileId: number) => void;
   onSellHouse?: (tileId: number) => void;
+  onSellProperty?: (tileId: number) => void;
   onToggleMortgage?: (tileId: number) => void;
+  onTogglePause?: () => void;
   onResetToLobby?: () => void;
 }
 
@@ -306,6 +315,10 @@ export default function Board({
   boardScale = 1,
   boardOffsetY = 0,
   diceSkin = "ivory",
+  remoteBowlDrag = null,
+  onDragBowlMove,
+  remoteDuelBowlDrag = null,
+  onDragDuelBowl,
   hoveredPlayerId = null,
   onHoverPlayer,
   selectedTile,
@@ -329,7 +342,9 @@ export default function Board({
   onCloseDuel,
   onBuildHouse,
   onSellHouse,
+  onSellProperty,
   onToggleMortgage,
+  onTogglePause,
   onResetToLobby,
   canControl = true,
 }: BoardProps) {
@@ -342,6 +357,7 @@ export default function Board({
   );
   const [hoppingPlayerId, setHoppingPlayerId] = useState<string | null>(null);
   const [recentBuyTileId, setRecentBuyTileId] = useState<number | null>(null);
+  const [recentLanded, setRecentLanded] = useState<LastLandedInfo | null>(null);
   const [celebratingSet, setCelebratingSet] = useState<LastFullSetInfo | null>(
     null
   );
@@ -352,6 +368,9 @@ export default function Board({
 
   // KHỞI TẠO "__ready__" ĐỂ LƯỢT ĐỔ XÚC XẮC ĐẦU TIÊN KHÔNG BAO GIỜ BỊ BỎ QUA HOẠT ẢNH CHẠY QUÂN!
   const prevMoveIdRef = useRef<string>(gameState?.lastMove?.id || "__ready__");
+  const prevLandedIdRef = useRef<string>(
+    gameState?.lastLanded?.id || "__ready__"
+  );
   const prevPurchaseIdRef = useRef<string>(
     gameState?.lastPurchased?.id || "__ready__"
   );
@@ -406,9 +425,32 @@ export default function Board({
   const lastEvent = gameState?.lastEvent || null;
   const turnPhase = gameState?.turnPhase || null;
 
+  // Quản lý timer độc lập bằng Ref (tránh bị cleanup giữa chừng khi Firebase cập nhật object mới khiến hiệu ứng bị dính mãi không tắt!)
+  const bowlTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const buyClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const landedClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fullSetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const defeatTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearBowlTimers = () => {
+    bowlTimersRef.current.forEach((tm) => clearTimeout(tm));
+    bowlTimersRef.current = [];
+  };
+
+  useEffect(() => {
+    return () => {
+      clearBowlTimers();
+      if (buyClearTimerRef.current) clearTimeout(buyClearTimerRef.current);
+      if (landedClearTimerRef.current) clearTimeout(landedClearTimerRef.current);
+      if (fullSetTimerRef.current) clearTimeout(fullSetTimerRef.current);
+      if (defeatTimerRef.current) clearTimeout(defeatTimerRef.current);
+    };
+  }, []);
+
   // Chống kẹt bát cục bộ: mỗi khi sang lượt mới ở pha "roll", đảm bảo bát luôn mở sẵn sàng!
   useEffect(() => {
     if (turnPhase === "roll" && !localRollActiveRef.current) {
+      clearBowlTimers();
       const t = setTimeout(() => {
         setBowlStage("open");
       }, 0);
@@ -426,7 +468,8 @@ export default function Board({
       !localRollActiveRef.current
     ) {
       const t = setTimeout(() => setBowlStage("covered"), 0);
-      return () => clearTimeout(t);
+      bowlTimersRef.current.push(t);
+      return;
     }
 
     if (
@@ -435,22 +478,21 @@ export default function Board({
       turnPhase === "squeeze" &&
       !localRollActiveRef.current
     ) {
-      const t1 = setTimeout(() => {
-        setDiceSpinCount((c) => c + 1);
-        setJustRevealed(false);
-        setBowlStage("tumbling");
-        sound.playBowlShake();
-      }, 0);
-      const t2 = setTimeout(() => {
-        sound.playBowlCover();
-        setBowlStage("dropping");
-      }, 760);
-      const t3 = setTimeout(() => setBowlStage("covered"), 980);
-      return () => {
-        clearTimeout(t1);
-        clearTimeout(t2);
-        clearTimeout(t3);
-      };
+      clearBowlTimers();
+      bowlTimersRef.current.push(
+        setTimeout(() => {
+          setDiceSpinCount((c) => c + 1);
+          setJustRevealed(false);
+          setBowlStage("tumbling");
+          sound.playBowlShake();
+        }, 0),
+        setTimeout(() => {
+          sound.playBowlCover();
+          setBowlStage("dropping");
+        }, 760),
+        setTimeout(() => setBowlStage("covered"), 980)
+      );
+      return;
     }
 
     if (
@@ -459,20 +501,19 @@ export default function Board({
       turnPhase !== "squeeze" &&
       !localRollActiveRef.current
     ) {
-      const t1 = setTimeout(() => {
-        setBowlStage("sliding_open");
-        sound.playBowlOpen(lastEvent === "double");
-      }, 0);
-      const t2 = setTimeout(() => {
-        setBowlStage("open");
-        setJustRevealed(true);
-      }, 460);
-      const t3 = setTimeout(() => setJustRevealed(false), 1350);
-      return () => {
-        clearTimeout(t1);
-        clearTimeout(t2);
-        clearTimeout(t3);
-      };
+      clearBowlTimers();
+      bowlTimersRef.current.push(
+        setTimeout(() => {
+          setBowlStage("sliding_open");
+          sound.playBowlOpen(lastEvent === "double");
+        }, 0),
+        setTimeout(() => {
+          setBowlStage("open");
+          setJustRevealed(true);
+        }, 460),
+        setTimeout(() => setJustRevealed(false), 1350)
+      );
+      return;
     }
 
     if (
@@ -480,32 +521,28 @@ export default function Board({
       turnPhase === "moving" &&
       !localRollActiveRef.current
     ) {
-      const t1 = setTimeout(() => {
-        setDiceSpinCount((c) => c + 1);
-        setJustRevealed(false);
-        setBowlStage("tumbling");
-        sound.playBowlShake();
-      }, 0);
-      const t2 = setTimeout(() => {
-        sound.playBowlCover();
-        setBowlStage("dropping");
-      }, 660);
-      const t3 = setTimeout(() => {
-        setBowlStage("sliding_open");
-        sound.playBowlOpen(lastEvent === "double");
-      }, 880);
-      const t4 = setTimeout(() => {
-        setBowlStage("open");
-        setJustRevealed(true);
-      }, 1320);
-      const t5 = setTimeout(() => setJustRevealed(false), 2150);
-      return () => {
-        clearTimeout(t1);
-        clearTimeout(t2);
-        clearTimeout(t3);
-        clearTimeout(t4);
-        clearTimeout(t5);
-      };
+      clearBowlTimers();
+      bowlTimersRef.current.push(
+        setTimeout(() => {
+          setDiceSpinCount((c) => c + 1);
+          setJustRevealed(false);
+          setBowlStage("tumbling");
+          sound.playBowlShake();
+        }, 0),
+        setTimeout(() => {
+          sound.playBowlCover();
+          setBowlStage("dropping");
+        }, 620),
+        setTimeout(() => {
+          setBowlStage("sliding_open");
+          sound.playBowlOpen(lastEvent === "double");
+        }, 840),
+        setTimeout(() => {
+          setBowlStage("open");
+          setJustRevealed(true);
+        }, 1260),
+        setTimeout(() => setJustRevealed(false), 2050)
+      );
     }
   }, [turnPhase, lastEvent]);
 
@@ -519,12 +556,11 @@ export default function Board({
     }
   }, [turnPhase]);
 
-  // HIỆU ỨNG QUÂN CỜ NHẢY TỪNG Ô (Sửa triệt để lỗi lượt 1 hoặc reload bị đứng yên!)
+  // HIỆU ỨNG QUÂN CỜ NHẢY TỪNG Ô
   const lastMove = gameState?.lastMove || null;
   useEffect(() => {
     if (!lastMove) return;
     if (lastMove.id === prevMoveIdRef.current) {
-      // Nếu vừa F5 tải lại trang đúng lúc đang ở pha "moving", vẫn đảm bảo tự chốt di chuyển sau 600ms!
       if (turnPhase === "moving") {
         const rescue = setTimeout(() => {
           onMovementCompleteRef.current?.();
@@ -534,6 +570,20 @@ export default function Board({
       return;
     }
     prevMoveIdRef.current = lastMove.id;
+
+    // Ngay khi bất kỳ người chơi nào bắt đầu di chuyển sang ô khác -> tắt ngay hiệu ứng đáp/mua cũ để không bao giờ gây nhầm lẫn!
+    if (buyClearTimerRef.current) {
+      clearTimeout(buyClearTimerRef.current);
+      buyClearTimerRef.current = null;
+    }
+    if (landedClearTimerRef.current) {
+      clearTimeout(landedClearTimerRef.current);
+      landedClearTimerRef.current = null;
+    }
+    setTimeout(() => {
+      setRecentBuyTileId(null);
+      setRecentLanded(null);
+    }, 0);
 
     const totalSteps = Math.abs(lastMove.steps);
     if (totalSteps <= 0) {
@@ -586,48 +636,91 @@ export default function Board({
     };
   }, [lastMove, totalTiles, turnPhase]);
 
-  // Sóng sáng khi vừa mua đất
-  const lastPurchased = gameState?.lastPurchased || null;
+  // Cũng tự xóa hiệu ứng mua/đáp ô ngay khi chuyển sang lượt người tiếp theo!
+  const currentTurnIdx = gameState?.currentPlayerIndex ?? -1;
   useEffect(() => {
-    if (!lastPurchased || lastPurchased.id === prevPurchaseIdRef.current) return;
-    prevPurchaseIdRef.current = lastPurchased.id;
+    const t = setTimeout(() => {
+      setRecentBuyTileId(null);
+      setRecentLanded(null);
+    }, 0);
+    return () => clearTimeout(t);
+  }, [currentTurnIdx]);
 
-    const tStart = setTimeout(() => setRecentBuyTileId(lastPurchased.tileId), 0);
-    const tEnd = setTimeout(() => setRecentBuyTileId(null), 2400);
-    return () => {
-      clearTimeout(tStart);
-      clearTimeout(tEnd);
-    };
-  }, [lastPurchased]);
-
-  // THÔNG BÁO ĐẶC BIỆT & SOI SÁNG CHỈ CÁC Ô TRONG BỘ KHI GOM ĐỦ BỘ ĐẤT MÀU!
-  const lastFullSet = gameState?.lastFullSet || null;
+  // HIỆU ỨNG VÒNG SÁNG + TÊN NGƯỜI CHƠI MỖI KHI DI CHUYỂN ĐÁP XUỐNG BẤT KỲ Ô NÀO (tự tắt gọn sau 2.3 giây!)
+  const lastLandedId = gameState?.lastLanded?.id || "";
   useEffect(() => {
-    if (!lastFullSet || lastFullSet.id === prevFullSetIdRef.current) return;
-    prevFullSetIdRef.current = lastFullSet.id;
+    const info = gameState?.lastLanded;
+    if (!lastLandedId || !info || lastLandedId === prevLandedIdRef.current) {
+      return;
+    }
+    prevLandedIdRef.current = lastLandedId;
+
+    if (landedClearTimerRef.current) clearTimeout(landedClearTimerRef.current);
+    const snap = structuredClone(info);
+    setTimeout(() => setRecentLanded(snap), 0);
+    landedClearTimerRef.current = setTimeout(() => {
+      setRecentLanded(null);
+      landedClearTimerRef.current = null;
+    }, 2300);
+  }, [lastLandedId, gameState?.lastLanded]);
+
+  // Sóng sáng khi vừa mua đất: tự tắt gọn sau 1.8 giây (không bao giờ bị kẹt tại chỗ!)
+  const lastPurchasedId = gameState?.lastPurchased?.id || "";
+  const lastPurchasedTileId = gameState?.lastPurchased?.tileId ?? null;
+  useEffect(() => {
+    if (
+      !lastPurchasedId ||
+      lastPurchasedTileId === null ||
+      lastPurchasedId === prevPurchaseIdRef.current
+    ) {
+      return;
+    }
+    prevPurchaseIdRef.current = lastPurchasedId;
+
+    if (buyClearTimerRef.current) clearTimeout(buyClearTimerRef.current);
+    setTimeout(() => setRecentBuyTileId(lastPurchasedTileId), 0);
+    buyClearTimerRef.current = setTimeout(() => {
+      setRecentBuyTileId(null);
+      buyClearTimerRef.current = null;
+    }, 1800);
+  }, [lastPurchasedId, lastPurchasedTileId]);
+
+  // HIỆU ỨNG ĐỦ BỘ ĐẤT CÙNG MÀU: Hiện đúng 5 GIÂY (5000ms) rồi tự tắt trả bàn cờ về bình thường!
+  const lastFullSetId = gameState?.lastFullSet?.id || "";
+  useEffect(() => {
+    const info = gameState?.lastFullSet;
+    if (!lastFullSetId || !info || lastFullSetId === prevFullSetIdRef.current) {
+      return;
+    }
+    prevFullSetIdRef.current = lastFullSetId;
 
     sound.play("win");
-    const tStart = setTimeout(() => setCelebratingSet(lastFullSet), 0);
-    const tEnd = setTimeout(() => setCelebratingSet(null), 4200);
-    return () => {
-      clearTimeout(tStart);
-      clearTimeout(tEnd);
-    };
-  }, [lastFullSet]);
+    if (fullSetTimerRef.current) clearTimeout(fullSetTimerRef.current);
+    const snapshot = structuredClone(info);
+    setTimeout(() => setCelebratingSet(snapshot), 0);
+    fullSetTimerRef.current = setTimeout(() => {
+      setCelebratingSet(null);
+      fullSetTimerRef.current = null;
+    }, 5000);
+  }, [lastFullSetId, gameState?.lastFullSet]);
 
-  // Thông báo khi có người bấm "Tôi là thằng thất bại" -> "{tên}: tôi tạ quá TvT"
-  const lastDefeat = gameState?.lastDefeat || null;
+  // Thông báo khi bấm "Tôi là thằng thất bại" -> hiện 5 giây rồi tự tắt!
+  const lastDefeatId = gameState?.lastDefeat?.id || "";
   useEffect(() => {
-    if (!lastDefeat || lastDefeat.id === prevDefeatIdRef.current) return;
-    prevDefeatIdRef.current = lastDefeat.id;
+    const info = gameState?.lastDefeat;
+    if (!lastDefeatId || !info || lastDefeatId === prevDefeatIdRef.current) {
+      return;
+    }
+    prevDefeatIdRef.current = lastDefeatId;
 
-    const tStart = setTimeout(() => setDefeatBanner(lastDefeat), 0);
-    const tEnd = setTimeout(() => setDefeatBanner(null), 4200);
-    return () => {
-      clearTimeout(tStart);
-      clearTimeout(tEnd);
-    };
-  }, [lastDefeat]);
+    if (defeatTimerRef.current) clearTimeout(defeatTimerRef.current);
+    const snapshot = structuredClone(info);
+    setTimeout(() => setDefeatBanner(snapshot), 0);
+    defeatTimerRef.current = setTimeout(() => {
+      setDefeatBanner(null);
+      defeatTimerRef.current = null;
+    }, 5000);
+  }, [lastDefeatId, gameState?.lastDefeat]);
 
   const handleRollClick = () => {
     if (bowlStage !== "open") return;
@@ -817,6 +910,19 @@ export default function Board({
           ? gameState?.players.find((p) => p.id === prop.ownerId)
           : null;
         const isJustBought = recentBuyTileId === tile.id;
+        const isJustLanded = recentLanded?.tileId === tile.id;
+        const activeRingColor =
+          isJustBought && owner
+            ? owner.color
+            : isJustLanded && recentLanded
+            ? recentLanded.color
+            : null;
+        const activeRingLabel =
+          isJustBought && owner
+            ? owner.name
+            : isJustLanded && recentLanded
+            ? recentLanded.playerName
+            : null;
 
         const isFullColorSet = Boolean(
           gameState &&
@@ -876,69 +982,107 @@ export default function Board({
               key={tile.id}
               onClick={() => onSelectTile(tile)}
               style={{ gridRow: row, gridColumn: col }}
-              className={`group relative overflow-hidden rounded-lg border text-center select-none transition-all duration-300 bg-[#1f1934] ${
+              className={`group relative overflow-visible rounded-lg border text-center select-none transition-all duration-300 bg-[#1f1934] ${
                 isSelected
                   ? "border-white ring-2 ring-purple-400 z-30 scale-[1.03]"
+                  : activeRingColor
+                  ? "z-30 scale-[1.05]"
                   : "border-white/15 hover:border-purple-300/70"
-              } ${isDimmedBySpotlight ? "opacity-20 saturate-50" : ""}`}
+              }`}
             >
-              <div className="absolute inset-0 flex flex-col justify-between bg-gradient-to-br from-[#2a2246] to-[#1b1530] p-1">
-                <div className="flex items-center justify-center gap-1">
-                  <Footprints className="h-3 w-3 text-sky-300 drop-shadow-[0_0_6px_rgba(56,189,248,0.7)]" />
-                  <span className="text-[8.5px] sm:text-[9.5px] font-extrabold uppercase tracking-wider text-sky-200">
-                    Thăm tù
+              {activeRingColor && activeRingLabel && (
+                <>
+                  <div
+                    style={{
+                      borderColor: activeRingColor,
+                      boxShadow: `0 0 22px ${activeRingColor}`,
+                    }}
+                    className="pointer-events-none absolute -inset-1 z-40 rounded-xl border-4 animate-purchase-ring"
+                  />
+                  <div
+                    style={{ backgroundColor: activeRingColor }}
+                    className="pointer-events-none absolute -top-6 left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[10px] font-black text-[#120d1d] shadow-xl animate-bounce"
+                  >
+                    {activeRingLabel}!
+                  </div>
+                </>
+              )}
+
+              {/* Lớp nền Nhà Tù (chỉ làm mờ nền khi soi sáng, TUYỆT ĐỐI KHÔNG làm tối nhân vật!) */}
+              <div
+                className={`absolute inset-0 overflow-hidden rounded-lg transition-opacity duration-200 ${
+                  isDimmedBySpotlight ? "opacity-20 saturate-50" : ""
+                }`}
+              >
+                <div className="absolute inset-0 flex flex-col justify-between bg-gradient-to-br from-[#2a2246] to-[#1b1530] p-1">
+                  <div className="flex items-center justify-center gap-1">
+                    <Footprints className="h-3 w-3 text-sky-300 drop-shadow-[0_0_6px_rgba(56,189,248,0.7)]" />
+                    <span className="text-[8.5px] sm:text-[9.5px] font-extrabold uppercase tracking-wider text-sky-200">
+                      Thăm tù
+                    </span>
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    backgroundImage:
+                      "repeating-linear-gradient(90deg, rgba(226,232,240,0.34) 0px, rgba(226,232,240,0.34) 2.5px, transparent 2.5px, transparent 9px)",
+                  }}
+                  className="absolute bottom-0.5 left-0.5 h-[68%] w-[70%] overflow-hidden rounded-md border-2 border-amber-500/70 bg-orange-950/85 flex flex-col items-center justify-end pb-0.5 shadow-inner"
+                >
+                  <Lock className="absolute top-1 left-1 h-3 w-3 text-amber-300 drop-shadow-[0_0_6px_rgba(251,191,36,0.75)]" />
+                  <span className="relative z-10 rounded bg-black/75 px-1.5 text-[7.5px] sm:text-[8.5px] font-black uppercase text-amber-300">
+                    Vào tù
                   </span>
                 </div>
-                {visitingHere.length > 0 && (
-                  <div className="pointer-events-none absolute top-4 right-0.5 z-30 flex flex-col items-center gap-0.5">
-                    {visitingHere.map((p) => (
-                      <div
-                        key={p.id}
-                        className={
-                          hoppingPlayerId === p.id ? "animate-token-hop" : ""
-                        }
-                      >
-                        <PlayerAvatar
-                          color={p.color}
-                          avatar={p.avatar}
-                          size="xs"
-                          glow={currentPlayer?.id === p.id}
-                        />
-                      </div>
-                    ))}
-                  </div>
-                )}
               </div>
 
-              <div
-                style={{
-                  backgroundImage:
-                    "repeating-linear-gradient(90deg, rgba(226,232,240,0.34) 0px, rgba(226,232,240,0.34) 2.5px, transparent 2.5px, transparent 9px)",
-                }}
-                className="absolute bottom-0.5 left-0.5 h-[68%] w-[70%] overflow-hidden rounded-md border-2 border-amber-500/70 bg-orange-950/85 flex flex-col items-center justify-end pb-0.5 shadow-inner"
-              >
-                <Lock className="absolute top-1 left-1 h-3 w-3 text-amber-300 drop-shadow-[0_0_6px_rgba(251,191,36,0.75)]" />
-                {jailedHere.length > 0 && (
-                  <div className="pointer-events-none relative z-20 flex flex-wrap items-center justify-center gap-0.5 p-0.5">
-                    {jailedHere.map((p) => (
-                      <div key={p.id} className="relative">
-                        <PlayerAvatar
-                          color={p.color}
-                          avatar={p.avatar}
-                          size="xs"
-                          glow={currentPlayer?.id === p.id}
-                        />
-                        <span className="absolute -bottom-1 -right-1 rounded bg-rose-600 px-0.5 text-[7px] font-black text-white">
-                          {p.prisonTurns}/3
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <span className="relative z-10 rounded bg-black/75 px-1.5 text-[7.5px] sm:text-[8.5px] font-black uppercase text-amber-300">
-                  Vào tù
-                </span>
-              </div>
+              {visitingHere.length > 0 && (
+                <div className="pointer-events-none absolute top-4 right-1 z-40 flex flex-col items-center gap-0.5">
+                  {visitingHere.map((p) => (
+                    <div
+                      key={p.id}
+                      onMouseEnter={() => onHoverPlayer?.(p.id)}
+                      onMouseLeave={() => onHoverPlayer?.(null)}
+                      className={`pointer-events-auto ${
+                        hoppingPlayerId === p.id ? "animate-token-hop" : ""
+                      }`}
+                    >
+                      <PlayerAvatar
+                        color={p.color}
+                        avatar={p.avatar}
+                        size="xs"
+                        boardToken
+                        glow={currentPlayer?.id === p.id}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {jailedHere.length > 0 && (
+                <div className="pointer-events-none absolute bottom-4 left-0.5 z-40 flex w-[70%] flex-wrap items-center justify-center gap-0.5 p-0.5">
+                  {jailedHere.map((p) => (
+                    <div
+                      key={p.id}
+                      onMouseEnter={() => onHoverPlayer?.(p.id)}
+                      onMouseLeave={() => onHoverPlayer?.(null)}
+                      className="pointer-events-auto relative"
+                    >
+                      <PlayerAvatar
+                        color={p.color}
+                        avatar={p.avatar}
+                        size="xs"
+                        boardToken
+                        glow={currentPlayer?.id === p.id}
+                      />
+                      <span className="absolute -bottom-1 -right-1 rounded bg-rose-600 px-0.5 text-[7px] font-black text-white">
+                        {p.prisonTurns}/3
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </button>
           );
         }
@@ -1015,32 +1159,33 @@ export default function Board({
               isSpotlightMatch
                 ? "z-40 scale-[1.09] brightness-125"
                 : isDimmedBySpotlight
-                ? "opacity-20 saturate-50 scale-[0.98]"
+                ? "scale-[0.98]"
                 : isSelected
                 ? "border-white ring-2 ring-purple-400 z-30 scale-[1.04]"
                 : owner
                 ? "z-10 hover:z-30 hover:scale-[1.03]"
                 : "border-white/10 hover:border-purple-300/70 hover:z-20"
-            } ${isJustBought ? "scale-110 z-30" : ""} bg-[#221b38] ${
-              prop?.mortgaged ? "grayscale opacity-55" : ""
-            }`}
+            } ${activeRingColor ? "scale-108 z-30" : ""} bg-[#221b38]`}
           >
-            {isJustBought && owner && (
+            {activeRingColor && activeRingLabel && (
               <>
                 <div
-                  style={{ borderColor: owner.color }}
+                  style={{
+                    borderColor: activeRingColor,
+                    boxShadow: `0 0 22px ${activeRingColor}`,
+                  }}
                   className="pointer-events-none absolute -inset-1 z-40 rounded-xl border-4 animate-purchase-ring"
                 />
                 <div
-                  style={{ backgroundColor: owner.color }}
+                  style={{ backgroundColor: activeRingColor }}
                   className="pointer-events-none absolute -top-6 left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[10px] font-black text-[#120d1d] shadow-xl animate-bounce"
                 >
-                  {owner.name}!
+                  {activeRingLabel}!
                 </div>
               </>
             )}
 
-            {/* 1. KHỐI MÀU CHỦ SỞ HỮU / GIÁ TIỀN / ICON NGÔI NHÀ ×1 & ICON KHÁCH SẠN + NHÁY MÀU KHI ĐỦ BỘ ĐẤT! */}
+            {/* 1. KHỐI MÀU CHỦ SỞ HỮU / GIÁ TIỀN (Khi cầm cố đất: VẪN GIỮ MÀU SÁNG RỰC CỦA CHỦ ĐẤT!) */}
             {hasOuterBand && (
               <div
                 style={{
@@ -1050,9 +1195,9 @@ export default function Board({
                     ? "rgba(136, 19, 55, 0.9)"
                     : "#2f284b",
                 }}
-                className={`absolute ${outerBandPosClass} z-20 flex items-center justify-center overflow-hidden rounded-[inherit] transition-colors duration-300 ${
-                  isFullColorSet && !prop?.mortgaged ? "animate-fullset-flash" : ""
-                }`}
+                className={`absolute ${outerBandPosClass} z-20 flex items-center justify-center overflow-hidden rounded-[inherit] transition-all duration-300 ${
+                  isCelebratingThisTile ? "animate-fullset-flash" : ""
+                } ${isDimmedBySpotlight ? "opacity-20 saturate-50" : ""}`}
               >
                 <span
                   className={`inline-flex items-center justify-center gap-0.5 font-black leading-none tracking-tight ${
@@ -1087,9 +1232,11 @@ export default function Board({
               </div>
             )}
 
-            {/* 2. PHẦN THÂN Ô CỜ */}
+            {/* 2. PHẦN THÂN Ô CỜ (Chỉ phần đất đen/tối lại khi cầm cố — dải màu chủ đất & nhân vật luôn sáng rực!) */}
             <div
-              className={`absolute ${bodyMarginClass} overflow-hidden rounded-[inherit]`}
+              className={`absolute ${bodyMarginClass} overflow-hidden rounded-[inherit] transition-all duration-200 ${
+                prop?.mortgaged ? "grayscale brightness-[0.36] contrast-110" : ""
+              } ${isDimmedBySpotlight ? "opacity-20 saturate-50" : ""}`}
             >
               {tile.type === "start" ? (
                 <div
@@ -1197,9 +1344,7 @@ export default function Board({
                         boxShadow: `0 0 14px ${tile.color}, inset 0 1px 1px rgba(255,255,255,0.45)`,
                       }}
                       className={`absolute z-10 ${colorBarSizeClass} ${
-                        isFullColorSet && !prop?.mortgaged
-                          ? "animate-fullset-flash"
-                          : ""
+                        isCelebratingThisTile ? "animate-fullset-flash" : ""
                       }`}
                     />
                   )}
@@ -1221,7 +1366,11 @@ export default function Board({
                   boxShadow: `0 2px 8px rgba(0,0,0,0.8), 0 0 10px ${tile.color}`,
                 }}
                 className={`pointer-events-none absolute z-20 hidden sm:block h-7 w-7 border-[3px] overflow-hidden rounded-full bg-[#1a1330] ${
-                  isFullColorSet && !prop?.mortgaged ? "animate-fullset-flash" : ""
+                  isCelebratingThisTile ? "animate-fullset-flash" : ""
+                } ${
+                  prop?.mortgaged ? "grayscale brightness-50" : ""
+                } ${
+                  isDimmedBySpotlight ? "opacity-20 saturate-50" : ""
                 } ${
                   side === "top"
                     ? "-bottom-3 left-1/2 -translate-x-1/2"
@@ -1241,14 +1390,18 @@ export default function Board({
             )}
 
             {prop?.mortgaged && (
-              <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/60">
-                <Lock className="h-4 w-4 text-amber-300" />
+              <div
+                className={`pointer-events-none absolute ${bodyMarginClass} z-20 flex items-center justify-center bg-black/55 ${
+                  isDimmedBySpotlight ? "opacity-20" : ""
+                }`}
+              >
+                <Lock className="h-4 w-4 text-amber-300 drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]" />
               </div>
             )}
 
-            {/* 3. QUÂN CỜ TRÊN BÀN CỜ */}
+            {/* 3. QUÂN CỜ TRÊN BÀN CỜ (LUÔN SÁNG RỰC & TỰ TỎA VÒNG HÀO QUANG MÀU RIÊNG TRONG MỌI TÌNH HUỐNG!) */}
             {playersHere.length > 0 && (
-              <div className="pointer-events-none absolute inset-0 z-30 flex flex-wrap items-center justify-center gap-0.5 p-0.5">
+              <div className="pointer-events-none absolute inset-0 z-40 flex flex-wrap items-center justify-center gap-0.5 p-0.5">
                 {playersHere.map((p) => {
                   const isTurnHere = currentPlayer?.id === p.id;
                   const isHopping = hoppingPlayerId === p.id;
@@ -1265,6 +1418,7 @@ export default function Board({
                         color={p.color}
                         avatar={p.avatar}
                         size="sm"
+                        boardToken
                         glow={isTurnHere || !gameState}
                       />
                     </div>
@@ -1792,9 +1946,27 @@ export default function Board({
                       selectedProp.houses > 0 && (
                         <button
                           onClick={() => onSellHouse?.(selectedTile.id)}
-                          className="rounded-xl bg-amber-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-500"
+                          className="inline-flex items-center gap-1 rounded-xl bg-amber-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-500"
                         >
-                          - Bán cấp
+                          <HouseSolidIcon className="h-3.5 w-3.5" />
+                          <span>- Bán nhà</span>
+                        </button>
+                      )}
+                    {selectedProp.houses === 0 &&
+                      !selectedProp.mortgaged &&
+                      !groupHasAnyHouses(
+                        map,
+                        gameState.properties,
+                        selectedTile.group
+                      ) && (
+                        <button
+                          onClick={() => {
+                            onSellProperty?.(selectedTile.id);
+                            onSelectTile(null);
+                          }}
+                          className="rounded-xl bg-rose-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-600"
+                        >
+                          Bán đất (+50%)
                         </button>
                       )}
                     {gameState.rules.mortgage &&
@@ -1864,6 +2036,12 @@ export default function Board({
                 <Palmtree className="h-3.5 w-3.5 text-emerald-300" />
                 Hũ Nghỉ dưỡng: {formatVNDFull(gameState.vacationPot)}
               </span>
+              {gameState.doublesCount > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-200">
+                  <Dices className="h-3 w-3 text-amber-300" />
+                  Đôi liên tiếp: {gameState.doublesCount}/3
+                </span>
+              )}
               {msRemaining !== null && !currentPlayer.isBot && (
                 <span
                   className={`inline-flex items-center gap-1 rounded-full border border-white/10 bg-black/35 px-2.5 py-0.5 text-[11px] font-mono font-bold ${
@@ -1889,6 +2067,8 @@ export default function Board({
               justRevealed={justRevealed}
               autoOpenBowl={autoOpenBowl}
               diceSkin={diceSkin}
+              remoteDragOffset={remoteBowlDrag}
+              onDragBowlMove={onDragBowlMove}
               onToggleAutoOpen={handleToggleAutoOpen}
               onRollClick={
                 canControl &&
@@ -2169,11 +2349,48 @@ export default function Board({
           gameState={gameState}
           myId={myId}
           diceSkin={diceSkin}
+          remoteDuelBowlDrag={remoteDuelBowlDrag}
+          onDragDuelBowl={onDragDuelBowl}
           onSelectTarget={(dealerId) => onSelectDuelTarget?.(dealerId)}
           onSubmitChoice={(ch) => onSubmitDuelChoice?.(ch)}
           onRevealBowl={() => onRevealDuelBowl?.()}
           onCloseDuel={() => onCloseDuel?.()}
         />
+      )}
+
+      {/* LỚP PHỦ TẠM DỪNG TRẬN ĐẤU */}
+      {gameState?.paused && gameState.phase === "playing" && (
+        <div className="absolute inset-0 z-40 flex items-center justify-center rounded-2xl bg-black/75 p-4 backdrop-blur-md">
+          <div className="theme-panel w-full max-w-sm rounded-3xl border border-amber-400/45 bg-[#161029]/95 p-6 text-center shadow-2xl space-y-4">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-amber-400/40 bg-amber-500/15">
+              <Pause className="h-7 w-7 text-amber-300" />
+            </div>
+            <div className="space-y-1">
+              <h3 className="text-xl font-black uppercase tracking-wide text-amber-300">
+                Trận đấu đang tạm dừng
+              </h3>
+              <p className="text-xs text-gray-300">
+                {gameState.pausedBy ? (
+                  <>
+                    Tạm dừng bởi <b className="text-white">{gameState.pausedBy}</b>
+                    . Đồng hồ lượt chơi &amp; Bot đã được đóng băng.
+                  </>
+                ) : (
+                  "Đồng hồ lượt chơi & Bot đã được đóng băng."
+                )}
+              </p>
+            </div>
+            {onTogglePause && (
+              <button
+                onClick={onTogglePause}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 py-3 text-sm font-extrabold text-white shadow-lg shadow-emerald-600/35 hover:bg-emerald-500 transition"
+              >
+                <Play className="h-4 w-4 fill-current" />
+                Tiếp tục trận đấu
+              </button>
+            )}
+          </div>
+        </div>
       )}
 
       {/* LỚP PHỦ CHỌN NHÂN VẬT & AVATAR TRƯỚC KHI VÀO BÀN */}

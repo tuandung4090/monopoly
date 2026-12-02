@@ -3,7 +3,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Hand, Sparkles } from "lucide-react";
 
-// Icon Vector Mở Bát Sứ phát sáng sắc nét
 export function BowlLiftIcon({
   className = "h-4 w-4",
 }: {
@@ -47,8 +46,6 @@ const FACE_ROTATIONS: Record<number, [number, number]> = {
 };
 
 export type DiceSkin = "ivory" | "crimson";
-
-// ==================== XÚC XẮC 3D ĐÚC ĐẶC BO GÓC TRÒN MƯỢT (KHÔNG HỞ GÓC, KHÔNG BÓNG NHỰA!) ====================
 
 function RoundedSculptedFace({
   faceValue,
@@ -215,7 +212,6 @@ export function SingleDie3D({
       }}
       className={`relative select-none ${orbitClass}`}
     >
-      {/* Bóng đổ vật lý đặc dưới đáy cục xúc xắc bo tròn */}
       <div
         className={`pointer-events-none absolute -bottom-3 left-1/2 h-4 w-[84%] -translate-x-1/2 rounded-full blur-md transition-all duration-300 ${
           rolling
@@ -247,7 +243,6 @@ export function SingleDie3D({
               : "transform 0.45s cubic-bezier(0.2, 1.15, 0.32, 1)",
           }}
         >
-          {/* Lõi đặc bo tròn đa trục lấp đầy mượt 8 góc bo tròn (không bao giờ hở góc!) */}
           {sliceRatios.map((ratio, idx) => {
             const shrink = Math.abs(ratio) > 0.7 ? 1.5 : 0.6;
             return (
@@ -303,7 +298,6 @@ export function SingleDie3D({
             );
           })}
 
-          {/* 6 Mặt xúc xắc bo tròn mượt nguyên khối */}
           <RoundedSculptedFace
             faceValue={1}
             sizePx={sizePx}
@@ -402,8 +396,6 @@ export default function DicePair3D({
   );
 }
 
-// ==================== BỘ 3 CON XÚC XẮC ĐÚC ĐẶC BO TRÒN CHO LÃNH ĐỊA TÀI XỈU 1V1 ====================
-
 export function DiceTrio3D({
   dice,
   spinCount,
@@ -452,8 +444,6 @@ export function DiceTrio3D({
   );
 }
 
-// ==================== ĐĨA ĐEN HOA VĂN CHÌM VIỀN VÀNG THẬT (CHUẨN ẢNH MẪU ĐĨA ĐEN!) ====================
-
 export function RealisticObsidianDish({
   sizePx = 192,
   onClick,
@@ -479,7 +469,6 @@ export function RealisticObsidianDish({
         onClick ? "cursor-pointer hover:brightness-105 transition" : ""
       }`}
     >
-      {/* Vành đĩa đá đen chạm khắc hoa văn mây/hoa chìm tinh xảo */}
       <div
         style={{
           background:
@@ -489,7 +478,6 @@ export function RealisticObsidianDish({
         }}
         className="relative flex h-full w-full items-center justify-center rounded-full overflow-hidden"
       >
-        {/* Hoa văn gấm chìm khắc trên vành đĩa đen */}
         <svg
           viewBox="0 0 200 200"
           className="pointer-events-none absolute inset-0 h-full w-full opacity-25"
@@ -523,7 +511,6 @@ export function RealisticObsidianDish({
           />
         </svg>
 
-        {/* Lòng trũng sâu giữa đĩa đen nơi đặt xúc xắc */}
         <div
           style={{
             width: "70%",
@@ -542,14 +529,14 @@ export function RealisticObsidianDish({
   );
 }
 
-// ==================== BÁT ĐỎ SƠN MÀI VIỀN VÀNG THẬT (CHUẨN ẢNH MẪU BÁT ĐỎ!) ====================
-
+// BÁT SƠN MÀI ĐỎ VIỀN VÀNG: Cho phép người ngoài XEM TRỰC TIẾP chuyển động mở bát (spectatorSmooth) nhưng KHÔNG ĐIỀU KHIỂN được!
 export function RealisticRedLacquerBowl({
   sizePx = 194,
   dragOffset = { x: 0, y: 0 },
   animClass = "",
   canGrab = false,
   isDragging = false,
+  spectatorSmooth = false,
   centerTitle,
   centerSub,
   onPointerDown,
@@ -561,6 +548,7 @@ export function RealisticRedLacquerBowl({
   animClass?: string;
   canGrab?: boolean;
   isDragging?: boolean;
+  spectatorSmooth?: boolean;
   centerTitle: string;
   centerSub?: string;
   onPointerDown?: (e: React.PointerEvent<HTMLDivElement>) => void;
@@ -569,10 +557,10 @@ export function RealisticRedLacquerBowl({
 }) {
   return (
     <div
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
+      onPointerDown={canGrab ? onPointerDown : undefined}
+      onPointerMove={canGrab ? onPointerMove : undefined}
+      onPointerUp={canGrab ? onPointerUp : undefined}
+      onPointerCancel={canGrab ? onPointerUp : undefined}
       style={
         {
           width: `${sizePx}px`,
@@ -583,6 +571,10 @@ export function RealisticRedLacquerBowl({
           transform:
             !animClass && (dragOffset.x !== 0 || dragOffset.y !== 0)
               ? `translate(${dragOffset.x}px, ${dragOffset.y}px)`
+              : undefined,
+          transition:
+            !animClass && spectatorSmooth && !canGrab
+              ? "transform 65ms linear"
               : undefined,
           touchAction: "none",
           background:
@@ -595,11 +587,10 @@ export function RealisticRedLacquerBowl({
         canGrab
           ? isDragging
             ? "cursor-grabbing"
-            : "cursor-grab transition-transform duration-75"
-          : ""
+            : "cursor-grab"
+          : "pointer-events-none"
       }`}
     >
-      {/* Vòm bát sơn mài đỏ thẫm bóng thực tế + vệt sáng phản quang cong chuẩn ảnh mẫu */}
       <div
         style={{
           background:
@@ -609,7 +600,6 @@ export function RealisticRedLacquerBowl({
         }}
         className="relative flex h-full w-full items-center justify-center rounded-full overflow-hidden"
       >
-        {/* Ánh cam ấm hắt dưới đáy vòm bát sơn mài */}
         <div
           style={{
             background:
@@ -618,12 +608,10 @@ export function RealisticRedLacquerBowl({
           className="pointer-events-none absolute inset-0"
         />
 
-        {/* Vệt cọ phản quang trắng cong bóng loáng trên vòm bát đỏ (chuẩn mẫu bát sơn mài!) */}
         <svg
           viewBox="0 0 200 200"
           className="pointer-events-none absolute inset-0 h-full w-full"
         >
-          {/* Vệt sáng chính lướt cong từ góc trái lên đỉnh sang phải */}
           <path
             d="M 21 96 A 80 80 0 0 1 176 76"
             fill="none"
@@ -638,7 +626,6 @@ export function RealisticRedLacquerBowl({
             strokeWidth="2.4"
             strokeLinecap="round"
           />
-          {/* Vệt phản quang mảnh phía vành phải dưới */}
           <path
             d="M 178 96 A 80 80 0 0 1 142 168"
             fill="none"
@@ -646,7 +633,6 @@ export function RealisticRedLacquerBowl({
             strokeWidth="3.2"
             strokeLinecap="round"
           />
-          {/* Vân gốm sơn mài ẩn nhẹ */}
           <path
             d="M 65 72 Q 95 62 128 74"
             fill="none"
@@ -655,7 +641,6 @@ export function RealisticRedLacquerBowl({
           />
         </svg>
 
-        {/* Đế trôn bát tròn viền chỉ vàng ở chính tâm */}
         <div
           style={{
             width: "51%",
@@ -708,6 +693,8 @@ interface DiceBowlArenaProps {
   autoOpenBowl: boolean;
   diceSkin?: DiceSkin;
   countdownSec?: number | null;
+  remoteDragOffset?: { x: number; y: number } | null;
+  onDragBowlMove?: (offset: { x: number; y: number } | null) => void;
   onToggleAutoOpen: () => void;
   onRollClick?: () => void;
   onManualOpenComplete?: () => void;
@@ -724,6 +711,8 @@ export function DiceBowlArena({
   autoOpenBowl,
   diceSkin = "ivory",
   countdownSec = null,
+  remoteDragOffset = null,
+  onDragBowlMove,
   onToggleAutoOpen,
   onRollClick,
   onManualOpenComplete,
@@ -736,6 +725,7 @@ export function DiceBowlArena({
   const [localSlidingAway, setLocalSlidingAway] = useState(false);
   const [scrambleDice, setScrambleDice] = useState<[number, number]>([3, 5]);
 
+  const lastSyncSentRef = useRef<number>(0);
   const dragStartRef = useRef<{
     pointerX: number;
     pointerY: number;
@@ -755,7 +745,11 @@ export function DiceBowlArena({
   }, [bowlStage]);
 
   useEffect(() => {
-    if (bowlStage === "tumbling" || bowlStage === "dropping" || bowlStage === "open") {
+    if (
+      bowlStage === "tumbling" ||
+      bowlStage === "dropping" ||
+      bowlStage === "open"
+    ) {
       const t = setTimeout(() => {
         setDragOffset({ x: 0, y: 0 });
         setIsDragging(false);
@@ -774,10 +768,16 @@ export function DiceBowlArena({
 
   const displayedDice: [number, number] = isTumbling ? scrambleDice : dice;
 
+  // Nếu mình là người mở bát -> dùng dragOffset tại máy mình; nếu là người xem -> nhận remoteDragOffset trực tiếp từ người đang mở!
+  const effectiveDragOffset = canSqueeze
+    ? dragOffset
+    : remoteDragOffset || { x: 0, y: 0 };
+
   const triggerSlideOpenBowl = () => {
     if (localSlidingAway) return;
     setLocalSlidingAway(true);
     setIsDragging(false);
+    onDragBowlMove?.(null);
     setTimeout(() => {
       setLocalSlidingAway(false);
       setDragOffset({ x: 0, y: 0 });
@@ -798,12 +798,20 @@ export function DiceBowlArena({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!isDragging || !dragStartRef.current) return;
+    if (!isDragging || !dragStartRef.current || !canSqueeze) return;
     const nx =
       dragStartRef.current.baseX + (e.clientX - dragStartRef.current.pointerX);
     const ny =
       dragStartRef.current.baseY + (e.clientY - dragStartRef.current.pointerY);
-    setDragOffset({ x: nx, y: ny });
+    const nextPos = { x: Math.round(nx), y: Math.round(ny) };
+    setDragOffset(nextPos);
+
+    // Đồng bộ tọa độ kéo bát theo thời gian thực cho toàn bộ người xem trong phòng!
+    const now = Date.now();
+    if (now - lastSyncSentRef.current >= 45) {
+      lastSyncSentRef.current = now;
+      onDragBowlMove?.(nextPos);
+    }
 
     if (Math.hypot(nx, ny) >= 106) {
       dragStartRef.current = null;
@@ -812,11 +820,16 @@ export function DiceBowlArena({
   };
 
   const handlePointerUp = () => {
+    if (!canSqueeze) return;
     setIsDragging(false);
     dragStartRef.current = null;
+    onDragBowlMove?.({
+      x: Math.round(dragOffset.x),
+      y: Math.round(dragOffset.y),
+    });
   };
 
-  const dragDist = Math.hypot(dragOffset.x, dragOffset.y);
+  const dragDist = Math.hypot(effectiveDragOffset.x, effectiveDragOffset.y);
 
   const bowlAnimClass =
     bowlStage === "dropping"
@@ -829,8 +842,8 @@ export function DiceBowlArena({
     bowlStage === "covered" && !localSlidingAway
       ? canSqueeze
         ? "Xin mời nặn!"
-        : countdownSec !== null
-        ? String(countdownSec)
+        : dragDist > 4
+        ? "Đang hé bát..."
         : "Đang nặn..."
       : countdownSec !== null
       ? String(countdownSec)
@@ -842,12 +855,11 @@ export function DiceBowlArena({
         ? dragDist > 10
           ? "Kéo thêm để mở..."
           : "Giữ & kéo trượt bát"
-        : `${rollerName || "Người chơi"} đang nặn`
+        : `${rollerName || "Người chơi"} đang mở bát`
       : undefined;
 
   return (
     <div className="flex flex-col items-center space-y-2 select-none">
-      {/* Công tắc Tự mở bát / Nặn bát thủ công */}
       <div className="flex items-center gap-2 rounded-full border border-amber-400/25 bg-black/45 px-3 py-1 text-[11px] shadow-md backdrop-blur-sm">
         <span className="text-gray-300 font-medium">Chế độ bát:</span>
         <button
@@ -873,7 +885,6 @@ export function DiceBowlArena({
         </button>
       </div>
 
-      {/* ĐĨA ĐEN HOA VĂN CHÌM + 2 XÚC XẮC BO TRÒN + BÁT SƠN MÀI ĐỎ VIỀN VÀNG */}
       <div className="relative flex h-[202px] w-[202px] items-center justify-center">
         {justRevealed && (
           <div className="pointer-events-none absolute inset-1 rounded-full border-4 border-amber-300/85 shadow-[0_0_40px_rgba(251,191,36,0.8)] animate-dish-golden-burst" />
@@ -903,10 +914,11 @@ export function DiceBowlArena({
         {showBowl && (
           <RealisticRedLacquerBowl
             sizePx={192}
-            dragOffset={dragOffset}
+            dragOffset={effectiveDragOffset}
             animClass={bowlAnimClass}
             canGrab={bowlStage === "covered" && canSqueeze && !localSlidingAway}
             isDragging={isDragging}
+            spectatorSmooth={!canSqueeze && bowlStage === "covered"}
             centerTitle={centerTitle}
             centerSub={centerSub}
             onPointerDown={handlePointerDown}
@@ -916,15 +928,21 @@ export function DiceBowlArena({
         )}
       </div>
 
-      {bowlStage === "covered" && !localSlidingAway && canSqueeze && (
-        <button
-          type="button"
-          onClick={triggerSlideOpenBowl}
-          className="inline-flex items-center gap-2 rounded-xl border border-amber-400/50 bg-gradient-to-r from-[#881318] via-[#b91c1c] to-[#7f1d1d] px-4 py-1.5 text-xs font-extrabold text-amber-100 shadow-[0_6px_20px_rgba(185,28,28,0.45)] hover:brightness-110 active:scale-95 transition"
-        >
-          <BowlLiftIcon className="h-4 w-4 text-amber-300" />
-          <span>Mở bát ngay</span>
-        </button>
+      {bowlStage === "covered" && !localSlidingAway && (
+        canSqueeze ? (
+          <button
+            type="button"
+            onClick={triggerSlideOpenBowl}
+            className="inline-flex items-center gap-2 rounded-xl border border-amber-400/50 bg-gradient-to-r from-[#881318] via-[#b91c1c] to-[#7f1d1d] px-4 py-1.5 text-xs font-extrabold text-amber-100 shadow-[0_6px_20px_rgba(185,28,28,0.45)] hover:brightness-110 active:scale-95 transition"
+          >
+            <BowlLiftIcon className="h-4 w-4 text-amber-300" />
+            <span>Mở bát ngay</span>
+          </button>
+        ) : (
+          <div className="rounded-full border border-amber-400/30 bg-black/40 px-3.5 py-1 text-[11px] font-bold text-amber-200">
+            👀 Đang xem trực tiếp <b>{rollerName}</b> nặn mở bát...
+          </div>
+        )
       )}
     </div>
   );
