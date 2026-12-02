@@ -48,7 +48,7 @@ const FACE_ROTATIONS: Record<number, [number, number]> = {
 
 export type DiceSkin = "ivory" | "crimson" | "obsidian";
 
-// MẶT XÚC XẮC 3D CHÂN THỰC (CHẤT LIỆU XƯƠNG NGÀ / HỒNG NGỌC / ĐÁ ĐEN + LỖ NÚT KHOÉT LÕM CHỎM CẦU THẬT)
+// MẶT XÚC XẮC 3D CHÂN THỰC (CHẤT LIỆU XƯƠNG NGÀ / HỒNG NGỌC / ĐÁ ĐEN TỰ NHIÊN + LỖ KHOÉT CHỎM CẦU THẬT KHÔNG NHỰA)
 function RealisticSculptedFace({
   faceValue,
   transform,
@@ -64,35 +64,35 @@ function RealisticSculptedFace({
 }) {
   const dots = DOTS_MAP[faceValue] || [4];
   const isRedPip = faceValue === 1 || faceValue === 4;
-  const cornerRadius = Math.max(9, Math.round(sizePx * 0.2));
+  const cornerRadius = Math.max(8, Math.round(sizePx * 0.18));
 
-  // Đa lớp ánh sáng studio + phản quang cạnh vát (bevel) tạo độ nặng khối thật, loại bỏ cảm giác nhựa phẳng
+  // Vân đá / ngà tự nhiên + ánh sáng studio 3 chiều + độ tối mép vát (bevel ambient occlusion) loại bỏ cảm giác nhựa
   const ivorySurface =
     shade === "top"
-      ? "radial-gradient(circle at 24% 20%, rgba(255,255,255,0.96) 0%, rgba(251,248,240,0.45) 40%, transparent 72%), linear-gradient(145deg, #fdfcf8 0%, #f1ece0 52%, #e0d7c3 100%)"
+      ? "radial-gradient(ellipse at 32% 24%, rgba(255,255,255,0.68) 0%, rgba(242,235,218,0.18) 56%, rgba(168,154,128,0.22) 100%), repeating-linear-gradient(125deg, rgba(160,145,115,0.025) 0px, rgba(160,145,115,0.025) 2px, transparent 2px, transparent 5px), linear-gradient(155deg, #f7f3e8 0%, #eae2d0 55%, #d6cbb3 100%)"
       : shade === "front"
-      ? "radial-gradient(circle at 28% 22%, rgba(255,255,255,0.72) 0%, transparent 58%), linear-gradient(160deg, #f2ede1 0%, #ded5c1 58%, #c9beaa 100%)"
+      ? "radial-gradient(ellipse at 35% 24%, rgba(255,255,255,0.45) 0%, transparent 58%), repeating-linear-gradient(125deg, rgba(140,125,95,0.03) 0px, rgba(140,125,95,0.03) 2px, transparent 2px, transparent 5px), linear-gradient(165deg, #e7dfd0 0%, #d4cab4 60%, #bfb297 100%)"
       : shade === "side"
-      ? "linear-gradient(165deg, #e2dac7 0%, #cbc0aa 58%, #b3a68d 100%)"
-      : "linear-gradient(165deg, #c6bba4 0%, #ac9f86 100%)";
+      ? "linear-gradient(165deg, #d7ceba 0%, #bfb39b 62%, #a69980 100%)"
+      : "linear-gradient(165deg, #b8ab92 0%, #988b73 100%)";
 
   const crimsonSurface =
     shade === "top"
-      ? "radial-gradient(circle at 24% 20%, rgba(255,190,190,0.42) 0%, transparent 55%), linear-gradient(145deg, #d81d2c 0%, #a50f1c 56%, #780711 100%)"
+      ? "radial-gradient(ellipse at 28% 22%, rgba(255,195,180,0.32) 0%, transparent 54%), linear-gradient(148deg, #bc1926 0%, #8f0e19 56%, #61050d 100%)"
       : shade === "front"
-      ? "radial-gradient(circle at 28% 22%, rgba(255,160,160,0.25) 0%, transparent 50%), linear-gradient(160deg, #b81220 0%, #890914 60%, #61040c 100%)"
+      ? "radial-gradient(ellipse at 30% 24%, rgba(255,170,160,0.18) 0%, transparent 52%), linear-gradient(162deg, #9e121e 0%, #750912 60%, #4d0308 100%)"
       : shade === "side"
-      ? "linear-gradient(165deg, #910a15 0%, #68050d 62%, #470208 100%)"
-      : "linear-gradient(165deg, #5c040a 0%, #380105 100%)";
+      ? "linear-gradient(165deg, #7c0b14 0%, #58050b 62%, #3a0206 100%)"
+      : "linear-gradient(165deg, #4b0308 0%, #2a0104 100%)";
 
   const obsidianSurface =
     shade === "top"
-      ? "radial-gradient(circle at 24% 18%, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.05) 38%, transparent 66%), linear-gradient(145deg, #2d2f36 0%, #17181d 55%, #0b0c0f 100%)"
+      ? "radial-gradient(ellipse at 28% 22%, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.03) 45%, rgba(0,0,0,0.3) 100%), repeating-linear-gradient(125deg, rgba(255,255,255,0.02) 0px, rgba(255,255,255,0.02) 2px, transparent 2px, transparent 5px), linear-gradient(148deg, #272930 0%, #16171c 56%, #0b0b0e 100%)"
       : shade === "front"
-      ? "radial-gradient(circle at 26% 22%, rgba(255,255,255,0.16) 0%, transparent 52%), linear-gradient(160deg, #22242a 0%, #121317 60%, #08090b 100%)"
+      ? "radial-gradient(ellipse at 30% 24%, rgba(255,255,255,0.14) 0%, transparent 54%), linear-gradient(162deg, #1f2026 0%, #111216 62%, #070709 100%)"
       : shade === "side"
-      ? "linear-gradient(165deg, #181a1f 0%, #0d0e12 62%, #050507 100%)"
-      : "linear-gradient(165deg, #0e0f13 0%, #040406 100%)";
+      ? "linear-gradient(165deg, #16171c 0%, #0b0c0f 62%, #040406 100%)"
+      : "linear-gradient(165deg, #0b0c0f 0%, #030304 100%)";
 
   const surfaceImage =
     skin === "crimson"
@@ -103,10 +103,10 @@ function RealisticSculptedFace({
 
   const faceBoxShadow =
     skin === "crimson"
-      ? "inset 1.5px 1.5px 2.5px rgba(255,205,205,0.42), inset -2px -2.5px 5px rgba(28,0,4,0.68), inset 0 0 0 0.8px rgba(255,150,150,0.25)"
+      ? "inset 0 0 8px rgba(25,0,4,0.42), inset 1.2px 1.2px 2px rgba(255,190,190,0.22), inset -1.5px -2px 4px rgba(15,0,2,0.72)"
       : skin === "obsidian"
-      ? "inset 1.5px 1.5px 2.5px rgba(255,255,255,0.34), inset -2px -2.5px 5px rgba(0,0,0,0.88), inset 0 0 0 0.8px rgba(255,255,255,0.16)"
-      : "inset 1.8px 1.8px 2.5px rgba(255,255,255,0.96), inset -2px -3px 6px rgba(92,80,60,0.42), inset 0 0 0 0.8px rgba(255,255,255,0.72)";
+      ? "inset 0 0 8px rgba(0,0,0,0.65), inset 1.2px 1.2px 2px rgba(255,255,255,0.18), inset -1.5px -2px 4px rgba(0,0,0,0.9)"
+      : "inset 0 0 7px rgba(112,98,74,0.28), inset 1.2px 1.2px 2px rgba(255,255,255,0.68), inset -1.5px -2.5px 5px rgba(96,82,58,0.42)";
 
   const pipPx =
     faceValue === 1
@@ -115,22 +115,24 @@ function RealisticSculptedFace({
 
   const padPx = Math.max(6, Math.round(sizePx * 0.15));
 
-  // Lỗ khoét chỏm cầu thật: vùng tối ở góc trên trái (30% 26%), ánh phản xạ đáy hố ở góc dưới phải (68% 72%)!
+  // Lỗ khoét chỏm cầu thật sâu vào lòng đá/ngà: tối góc trên-trái, phản quang lõm ở góc dưới-phải, và gờ vát xung quanh
   const pipFill =
     skin === "crimson"
-      ? "radial-gradient(circle at 68% 72%, #ffffff 0%, #e5e0d4 52%, #9e9687 100%)"
+      ? "radial-gradient(circle at 68% 72%, #f9f6ef 0%, #d8d0c0 55%, #847a69 100%)"
       : skin === "obsidian"
       ? isRedPip
-        ? "radial-gradient(circle at 68% 72%, #ff4d5a 0%, #dc2626 52%, #69070e 100%)"
-        : "radial-gradient(circle at 68% 72%, #ffffff 0%, #e4e4e7 55%, #8b8b95 100%)"
+        ? "radial-gradient(circle at 68% 72%, #f43f5e 0%, #be123c 55%, #5b0518 100%)"
+        : "radial-gradient(circle at 68% 72%, #f4f4f5 0%, #d4d4d8 56%, #71717a 100%)"
       : isRedPip
-      ? "radial-gradient(circle at 68% 72%, #f43f4e 0%, #c81422 50%, #5c040b 100%)"
-      : "radial-gradient(circle at 68% 72%, #3f3f48 0%, #19191f 52%, #050507 100%)";
+      ? "radial-gradient(circle at 68% 72%, #e11d48 0%, #9f1239 54%, #4c0519 100%)"
+      : "radial-gradient(circle at 68% 72%, #3f3f46 0%, #18181b 55%, #040406 100%)";
 
   const pipShadow =
-    skin === "crimson" || skin === "obsidian"
-      ? "inset 1.5px 2.2px 3px rgba(0,0,0,0.82), 0 1px 0.6px rgba(255,255,255,0.32)"
-      : "inset 1.6px 2.4px 3.2px rgba(0,0,0,0.78), 0 1.2px 0.6px rgba(255,255,255,0.92)";
+    skin === "crimson"
+      ? "inset 1.5px 2px 3.2px rgba(35,0,5,0.78), 0 0.8px 0.6px rgba(255,200,200,0.28)"
+      : skin === "obsidian"
+      ? "inset 1.5px 2.2px 3.2px rgba(0,0,0,0.88), 0 0.8px 0.8px rgba(255,255,255,0.28)"
+      : "inset 1.8px 2.5px 3.5px rgba(0,0,0,0.82), 0 1px 0.8px rgba(255,255,255,0.85)";
 
   return (
     <div
@@ -678,7 +680,7 @@ export function RealisticRedLacquerBowl({
           }}
           className="relative z-10 flex items-center justify-center rounded-full border-[2px] border-[#eab308]/90 px-2 text-center"
         >
-          {centerTitle ? (
+          {centerTitle && (
             <span
               style={{
                 backgroundImage:
@@ -691,8 +693,6 @@ export function RealisticRedLacquerBowl({
             >
               {centerTitle}
             </span>
-          ) : (
-            <span className="h-6 w-6 rounded-full border border-[#fde68a]/40 bg-black/15 shadow-inner" />
           )}
         </div>
       </div>

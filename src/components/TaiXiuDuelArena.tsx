@@ -229,24 +229,24 @@ export default function TaiXiuDuelArena({
     <div
       style={{
         background:
-          "radial-gradient(circle at 50% 30%, #341374 0%, #170838 52%, #070312 100%)",
+          "radial-gradient(circle at 50% 30%, rgba(36, 38, 46, 0.94) 0%, rgba(16, 17, 22, 0.96) 56%, rgba(6, 6, 9, 0.98) 100%)",
       }}
-      className="animate-iso-enter absolute inset-1.5 z-40 flex flex-col items-center justify-between overflow-hidden rounded-2xl border-2 border-purple-400/60 p-4 sm:p-5 text-white shadow-[0_0_80px_rgba(168,85,247,0.65)] select-none"
+      className="liquid-glass animate-iso-enter absolute inset-1.5 z-40 flex flex-col items-center justify-between overflow-hidden rounded-2xl p-4 sm:p-5 text-white select-none"
     >
       <div
         style={{
           backgroundImage:
-            "linear-gradient(rgba(192,132,252,0.22) 1px, transparent 1px), linear-gradient(90deg, rgba(192,132,252,0.22) 1px, transparent 1px)",
+            "linear-gradient(rgba(255,255,255,0.1) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.1) 1px, transparent 1px)",
           backgroundSize: "34px 34px",
         }}
         className="animate-iso-grid pointer-events-none absolute inset-x-[-20%] bottom-[-25%] h-[65%]"
       />
-      <div className="pointer-events-none absolute inset-y-4 left-3 w-1.5 rounded-full bg-gradient-to-b from-fuchsia-400 via-purple-500 to-cyan-400 opacity-75 shadow-[0_0_18px_#c084fc]" />
-      <div className="pointer-events-none absolute inset-y-4 right-3 w-1.5 rounded-full bg-gradient-to-b from-fuchsia-400 via-purple-500 to-cyan-400 opacity-75 shadow-[0_0_18px_#c084fc]" />
+      <div className="pointer-events-none absolute inset-y-4 left-3 w-1 rounded-full bg-gradient-to-b from-white/70 via-zinc-400/50 to-white/70 opacity-60" />
+      <div className="pointer-events-none absolute inset-y-4 right-3 w-1 rounded-full bg-gradient-to-b from-white/70 via-zinc-400/50 to-white/70 opacity-60" />
 
       <div className="relative z-10 flex flex-col items-center space-y-1 text-center">
-        <div className="inline-flex items-center gap-1.5 rounded-full border border-fuchsia-400/50 bg-fuchsia-500/20 px-3.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-fuchsia-200 shadow">
-          <Swords className="h-3.5 w-3.5 text-fuchsia-300" /> Lãnh Địa Khế Ước 1v1 • TÀI XỈU NGAY
+        <div className="liquid-pill inline-flex items-center gap-1.5 rounded-full px-3.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-white">
+          <Swords className="h-3.5 w-3.5 text-white" /> Lãnh Địa 1v1 • TÀI XỈU NGAY
         </div>
         <div className="text-xs font-bold text-amber-300">
           Cược bắt buộc: {formatVNDFull(duel.stake)}
@@ -265,7 +265,7 @@ export default function TaiXiuDuelArena({
             <div className="inline-flex items-center gap-1 text-sm font-black text-white">
               <Sparkles className="h-4 w-4 text-amber-400" /> Người thách đấu: {challenger.name}
             </div>
-            <p className="text-xs text-purple-200">
+            <p className="text-xs text-zinc-300">
               {isChallenger
                 ? "Hãy chọn 1 đối thủ vào Lãnh Địa làm Nhà Cái — bạn sẽ trực tiếp đặt Tài/Xỉu/Bão và tự tay mở bát!"
                 : `${challenger.name} đang chọn 1 đối thủ vào Lãnh Địa Tài Xỉu...`}
@@ -281,7 +281,7 @@ export default function TaiXiuDuelArena({
                     sound.playClick();
                     onSelectTarget(opp.id);
                   }}
-                  className="group flex items-center justify-between rounded-2xl border border-purple-400/35 bg-[#1d103d]/90 p-3 text-left hover:border-fuchsia-300 hover:bg-[#2b1759] hover:scale-[1.02] transition"
+                  className="theme-sub group flex items-center justify-between rounded-2xl border p-3 text-left hover:border-white/55 hover:bg-white/15 hover:scale-[1.02] transition"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <PlayerAvatar
@@ -299,21 +299,21 @@ export default function TaiXiuDuelArena({
                       </div>
                     </div>
                   </div>
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-fuchsia-500 px-2.5 py-1 text-[10px] font-black text-white shadow group-hover:bg-fuchsia-400">
+                  <span className="liquid-btn-primary inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[10px] font-black shadow">
                     <Crosshair className="h-3 w-3" /> Bắt làm Cái
                   </span>
                 </button>
               ))}
             </div>
           ) : (
-            <div className="rounded-2xl border border-white/10 bg-black/35 px-4 py-3 text-xs text-purple-200 animate-pulse">
+            <div className="rounded-2xl border border-white/15 bg-black/40 px-4 py-3 text-xs text-zinc-200 animate-pulse">
               Đang chờ {challenger.name} chỉ định Nhà Cái...
             </div>
           )}
         </div>
       ) : (
         <div className="relative z-10 flex w-full max-w-lg flex-1 flex-col items-center justify-around py-1">
-          <div className="flex w-full items-center justify-between gap-2 rounded-2xl border border-purple-300/25 bg-black/40 px-4 py-2.5 backdrop-blur-md">
+          <div className="liquid-glass flex w-full items-center justify-between gap-2 rounded-2xl px-4 py-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
               <PlayerAvatar
                 color={challenger.color}
@@ -498,7 +498,7 @@ export default function TaiXiuDuelArena({
                 </span>
               </div>
 
-              <div className="text-xs text-purple-100">
+              <div className="text-xs text-zinc-200">
                 {challenger.name} đặt <b>{labelOfChoice(duel.choice)}</b> •{" "}
                 {winner && (
                   <span className="font-black text-emerald-300">
@@ -513,12 +513,12 @@ export default function TaiXiuDuelArena({
                     sound.playClick();
                     onCloseDuel();
                   }}
-                  className="rounded-xl bg-gradient-to-r from-fuchsia-500 to-purple-600 px-6 py-2 text-xs font-black text-white shadow-lg hover:brightness-110 transition"
+                  className="liquid-btn-primary rounded-xl px-6 py-2 text-xs font-black transition"
                 >
                   Thoát Lãnh Địa & Tiếp tục ván cờ
                 </button>
               ) : (
-                <span className="text-[11px] text-purple-300">
+                <span className="text-[11px] text-zinc-300">
                   Đang đóng Lãnh Địa...
                 </span>
               )}

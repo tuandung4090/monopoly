@@ -262,6 +262,7 @@ interface BoardProps {
   onSellHouse?: (tileId: number) => void;
   onSellProperty?: (tileId: number) => void;
   onToggleMortgage?: (tileId: number) => void;
+  onOpenTrade?: () => void;
   onTogglePause?: () => void;
   onResetToLobby?: () => void;
 }
@@ -359,6 +360,7 @@ export default function Board({
   onSellHouse,
   onSellProperty,
   onToggleMortgage,
+  onOpenTrade,
   onTogglePause,
   onResetToLobby,
   canControl = true,
@@ -865,11 +867,11 @@ export default function Board({
             : undefined,
         transformOrigin: "center center",
       }}
-      className={`relative w-full ${
+      className={`liquid-glass relative w-full ${
         expanded
           ? "aspect-square lg:aspect-auto lg:h-[calc(100vh-8px)]"
           : "aspect-square lg:aspect-auto lg:h-[calc(100vh-14px)]"
-      } min-h-[600px] rounded-2xl border border-white/12 p-1.5 shadow-[0_0_65px_rgba(0,0,0,0.65)] transition-transform duration-150`}
+      } min-h-[600px] rounded-2xl p-1.5 transition-transform duration-150`}
     >
       {/* BANNER CHÚC MỪNG ĐẶC BIỆT KHI SỞ HỮU ĐỦ BỘ NHÀ 3 MÀU / FULL NHÓM MÀU! */}
       {celebratingSet && (
@@ -878,7 +880,7 @@ export default function Board({
             borderColor: celebratingSet.groupColor,
             boxShadow: `0 12px 45px rgba(0,0,0,0.85), 0 0 35px ${celebratingSet.groupColor}`,
           }}
-          className="animate-fullset-banner pointer-events-none absolute top-14 left-1/2 z-50 flex items-center gap-3 rounded-2xl border-2 bg-[#161029]/95 px-5 py-3 text-left backdrop-blur-md"
+          className="liquid-glass animate-fullset-banner pointer-events-none absolute top-14 left-1/2 z-50 flex items-center gap-3 rounded-2xl px-5 py-3 text-left"
         >
           <PlayerAvatar
             color={celebratingSet.playerColor}
@@ -903,7 +905,7 @@ export default function Board({
 
       {/* BANNER THÔNG BÁO "người chơi: tôi tạ quá TvT" KHI ĐẦU HÀNG / THẤT BẠI */}
       {defeatBanner && (
-        <div className="animate-fullset-banner pointer-events-none absolute top-16 left-1/2 z-50 flex items-center gap-2.5 rounded-2xl border-2 border-rose-400/70 bg-[#240b15]/95 px-5 py-2.5 shadow-[0_12px_40px_rgba(225,29,72,0.5)] backdrop-blur-md">
+        <div className="liquid-glass animate-fullset-banner pointer-events-none absolute top-16 left-1/2 z-50 flex items-center gap-2.5 rounded-2xl border border-rose-400/60 px-5 py-2.5 shadow-[0_12px_40px_rgba(225,29,72,0.45)]">
           <PlayerAvatar
             color={defeatBanner.playerColor}
             avatar={defeatBanner.playerAvatar}
@@ -1006,12 +1008,12 @@ export default function Board({
               key={tile.id}
               onClick={() => onSelectTile(tile)}
               style={{ gridRow: row, gridColumn: col }}
-              className={`group relative overflow-visible rounded-lg border text-center select-none transition-all duration-300 bg-[#1f1934] ${
+              className={`group relative overflow-visible rounded-lg border text-center select-none transition-all duration-300 bg-[#14151a]/90 ${
                 isSelected
-                  ? "border-white ring-2 ring-purple-400 z-30 scale-[1.03]"
+                  ? "border-white ring-2 ring-white z-30 scale-[1.03]"
                   : activeRingColor
                   ? "z-30 scale-[1.05]"
-                  : "border-white/15 hover:border-purple-300/70"
+                  : "border-white/15 hover:border-white/60"
               }`}
             >
               {activeRingColor && activeRingLabel && (
@@ -1032,13 +1034,13 @@ export default function Board({
                 </>
               )}
 
-              {/* Lớp nền Nhà Tù (chỉ làm mờ nền khi soi sáng, TUYỆT ĐỐI KHÔNG làm tối nhân vật!) */}
+              {/* Lớp nền Nhà Tù (Đen-Trắng tối giản, không làm mờ nhân vật!) */}
               <div
                 className={`absolute inset-0 overflow-hidden rounded-lg transition-opacity duration-200 ${
                   isDimmedBySpotlight ? "opacity-20 saturate-50" : ""
                 }`}
               >
-                <div className="absolute inset-0 flex flex-col justify-between bg-gradient-to-br from-[#2a2246] to-[#1b1530] p-1">
+                <div className="absolute inset-0 flex flex-col justify-between bg-gradient-to-br from-[#202229] to-[#111216] p-1">
                   <div className="flex items-center justify-center gap-1">
                     <Footprints className="h-3 w-3 text-sky-300 drop-shadow-[0_0_6px_rgba(56,189,248,0.7)]" />
                     <span className="text-[8.5px] sm:text-[9.5px] font-extrabold uppercase tracking-wider text-sky-200">
@@ -1199,11 +1201,11 @@ export default function Board({
                 : isDimmedBySpotlight
                 ? "scale-[0.98]"
                 : isSelected
-                ? "border-white ring-2 ring-purple-400 z-30 scale-[1.04]"
+                ? "border-white ring-2 ring-white z-30 scale-[1.04]"
                 : owner
                 ? "z-10 hover:z-30 hover:scale-[1.03]"
-                : "border-white/10 hover:border-purple-300/70 hover:z-20"
-            } ${activeRingColor ? "scale-108 z-30" : ""} bg-[#221b38]`}
+                : "border-white/15 hover:border-white/65 hover:z-20"
+            } ${activeRingColor ? "scale-108 z-30" : ""} bg-[#16171c]/90`}
           >
             {activeRingColor && activeRingLabel && (
               <>
@@ -1231,7 +1233,7 @@ export default function Board({
                     ? owner.color
                     : tile.taxPercent || tile.taxAmount
                     ? "rgba(136, 19, 55, 0.9)"
-                    : "#2f284b",
+                    : "#24262f",
                 }}
                 className={`absolute ${outerBandPosClass} z-20 flex items-center justify-center overflow-hidden rounded-[inherit] transition-all duration-300 ${
                   isCelebratingThisTile ? "animate-fullset-flash" : ""
@@ -1504,7 +1506,7 @@ export default function Board({
                   />
                 )
               )}
-              <div className="absolute inset-0 bg-gradient-to-t from-[#1b1433] via-black/20 to-transparent" />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
               <div className="absolute top-3 left-3 flex items-center gap-1.5 rounded-full bg-amber-400 px-3 py-1 text-[11px] font-black uppercase text-black shadow">
                 <Gavel className="h-3.5 w-3.5" /> Đấu giá trực tiếp
               </div>
@@ -1525,7 +1527,7 @@ export default function Board({
                 <div className="text-2xl font-black text-emerald-300">
                   {formatVNDFull(gameState.auction.currentBid)}
                 </div>
-                <div className="flex items-center justify-center gap-2 text-xs text-purple-200">
+                <div className="flex items-center justify-center gap-2 text-xs text-zinc-200">
                   {highestBidder ? (
                     <>
                       <PlayerAvatar
@@ -1595,9 +1597,9 @@ export default function Board({
                   className="h-full w-full object-cover brightness-110"
                 />
               ) : (
-                <HelpCircle className="h-20 w-20 text-pink-300" />
+                <HelpCircle className="h-20 w-20 text-zinc-200" />
               )}
-              <div className="absolute inset-0 bg-gradient-to-t from-[#1d1536] via-transparent to-black/20" />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/20" />
               <span
                 className={`absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-black uppercase tracking-wider shadow-lg ${
                   gameState.activeCard.deck === "chance"
@@ -1654,7 +1656,7 @@ export default function Board({
                   alt=""
                   className="h-full w-full object-cover blur-[2px] scale-110"
                 />
-                <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[#1b142d]/70 to-[#1b142d]" />
+                <div className="absolute inset-0 bg-gradient-to-b from-transparent via-black/70 to-black/95" />
               </div>
             )}
 
@@ -1785,7 +1787,7 @@ export default function Board({
                           key={tier.houses}
                           className={`flex items-center justify-between rounded-lg px-2 py-0.5 transition ${
                             isCurrentTier
-                              ? "bg-purple-500/25 font-black text-amber-300 ring-1 ring-purple-400/50"
+                              ? "liquid-pill font-black text-white ring-1 ring-white/50"
                               : "text-gray-200"
                           }`}
                         >
@@ -1875,7 +1877,7 @@ export default function Board({
               )}
 
               {selectedTile.type === "airport" && (
-                <div className="rounded-2xl border border-white/10 bg-[#140f25] p-2.5 space-y-1 text-gray-300">
+                <div className="rounded-2xl border border-white/10 bg-black/35 p-2.5 space-y-1 text-zinc-200">
                   {[
                     { c: 1, v: "2,5 Tr" },
                     { c: 2, v: "5 Tr" },
@@ -1893,7 +1895,7 @@ export default function Board({
               )}
 
               {selectedTile.type === "utility" && (
-                <div className="rounded-2xl border border-white/10 bg-[#140f25] p-2.5 space-y-1 text-gray-300">
+                <div className="rounded-2xl border border-white/10 bg-black/35 p-2.5 space-y-1 text-zinc-200">
                   <div className="flex justify-between px-1">
                     <span>Sở hữu 1 Công ty</span>
                     <span className="font-bold text-white">
@@ -2338,10 +2340,24 @@ export default function Board({
                 {gameState.turnPhase === "end" && (
                   <div>
                     {currentPlayer.money < 0 ? (
-                      <p className="liquid-glass rounded-xl px-3.5 py-2 text-xs font-bold text-rose-300">
-                        Đang âm {formatVNDFull(currentPlayer.money)}! Hãy bán
-                        nhà/đất/cầm cố hoặc bấm &ldquo;Tôi là thằng thất bại&rdquo;.
-                      </p>
+                      <div className="liquid-glass flex flex-col items-center gap-2 rounded-2xl px-4 py-2.5">
+                        <p className="text-xs font-bold text-rose-300">
+                          Đang âm {formatVNDFull(currentPlayer.money)}! Hãy bán
+                          nhà/đất, cầm cố, Trade gỡ nợ hoặc nhận thua.
+                        </p>
+                        {onOpenTrade && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              sound.playClick();
+                              onOpenTrade();
+                            }}
+                            className="liquid-btn-primary rounded-xl px-4 py-1.5 text-xs font-black transition"
+                          >
+                            + Mở Trade bán đất gỡ nợ
+                          </button>
+                        )}
+                      </div>
                     ) : (
                       <button
                         onClick={() => {
@@ -2426,7 +2442,7 @@ export default function Board({
               skin={diceSkin}
             />
 
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-purple-400/30 bg-purple-950/35 px-3.5 py-1 text-xs font-bold text-purple-200">
+            <div className="liquid-pill inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-bold text-zinc-100">
               <span>
                 {map.name} • {map.tiles.length} Ô
               </span>

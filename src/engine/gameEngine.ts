@@ -1584,8 +1584,13 @@ export function createTradeOffer(
     (p) => p.id === toPlayerId && !p.bankrupt
   );
   if (!fromPlayer || !toPlayer) return prev;
-  if (fromPlayer.money < cleanOfferMoney || toPlayer.money < cleanReqMoney)
+  // Âm tiền vẫn có thể Trade (ví dụ bán đất / đổi Vé ra tù lấy tiền mặt để gỡ nợ); chỉ kiểm tra số dư nếu đưa ra tiền mặt > 0
+  if (
+    (cleanOfferMoney > 0 && fromPlayer.money < cleanOfferMoney) ||
+    (cleanReqMoney > 0 && toPlayer.money < cleanReqMoney)
+  ) {
     return prev;
+  }
   if (
     (fromPlayer.jailFreeCards || 0) < cleanOfferCards ||
     (toPlayer.jailFreeCards || 0) < cleanReqCards
@@ -1653,8 +1658,12 @@ export function acceptTradeOffer(
   const offerCards = Math.max(0, trade.offerJailCards || 0);
   const reqCards = Math.max(0, trade.requestJailCards || 0);
 
-  if (fromP.money < trade.offerMoney || toP.money < trade.requestMoney)
+  if (
+    (trade.offerMoney > 0 && fromP.money < trade.offerMoney) ||
+    (trade.requestMoney > 0 && toP.money < trade.requestMoney)
+  ) {
     return prev;
+  }
   if (
     (fromP.jailFreeCards || 0) < offerCards ||
     (toP.jailFreeCards || 0) < reqCards
@@ -2199,7 +2208,7 @@ export function stepBotActions(prev: GameState): GameState {
 
       if (
         offerValue >= requestValue * requiredMultiplier &&
-        target.money >= trade.requestMoney &&
+        (trade.requestMoney === 0 || target.money >= trade.requestMoney) &&
         (requestValue > 0 || offerValue > 0)
       ) {
         const accepted = acceptTradeOffer(prev, trade.id, target.id);

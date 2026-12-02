@@ -3,11 +3,22 @@
 
 const NN = 312;
 const MM = 156;
-const MATRIX_A = 0xb5026f5aa96619e9n;
-const UM = 0xffffffff80000000n;
-const LM = 0x7fffffffn;
-const MASK_64 = 0xffffffffffffffffn;
-const MASK_32 = 0xffffffffn;
+const MATRIX_A = BigInt("0xb5026f5aa96619e9");
+const UM = BigInt("0xffffffff80000000");
+const LM = BigInt("0x7fffffff");
+const MASK_64 = BigInt("0xffffffffffffffff");
+const MASK_32 = BigInt("0xffffffff");
+const B0 = BigInt(0);
+const B1 = BigInt(1);
+const B17 = BigInt(17);
+const B29 = BigInt(29);
+const B32 = BigInt(32);
+const B37 = BigInt(37);
+const B43 = BigInt(43);
+const TEMPER_M1 = BigInt("0x5555555555555555");
+const TEMPER_M2 = BigInt("0x71d67fffeda60000");
+const TEMPER_M3 = BigInt("0xfff7eee000000000");
+const MOD_64 = MASK_64 + B1;
 
 // Tương đương std::seed_seq::generate tạo mảng hạt giống 32-bit không thiên lệch từ các nguồn entropy
 function generateSeedSeq(inputs: number[], outLength: number): Uint32Array {
@@ -108,7 +119,7 @@ class MT19937_64 {
     for (let i = 0; i < NN; i++) {
       const lo = BigInt(words32[i * 2] >>> 0);
       const hi = BigInt(words32[i * 2 + 1] >>> 0);
-      this.mt[i] = ((hi << 32n) | lo) & MASK_64;
+      this.mt[i] = ((hi << B32) | lo) & MASK_64;
     }
     this.mti = NN;
   }
@@ -117,30 +128,32 @@ class MT19937_64 {
     if (this.mti >= NN) {
       for (let i = 0; i < NN - MM; i++) {
         const x = (this.mt[i] & UM) | (this.mt[i + 1] & LM);
-        this.mt[i] = this.mt[i + MM] ^ (x >> 1n) ^ (x & 1n ? MATRIX_A : 0n);
+        this.mt[i] = this.mt[i + MM] ^ (x >> B1) ^ (x & B1 ? MATRIX_A : B0);
       }
       for (let i = NN - MM; i < NN - 1; i++) {
         const x = (this.mt[i] & UM) | (this.mt[i + 1] & LM);
-        this.mt[i] = this.mt[i + (MM - NN)] ^ (x >> 1n) ^ (x & 1n ? MATRIX_A : 0n);
+        this.mt[i] =
+          this.mt[i + (MM - NN)] ^ (x >> B1) ^ (x & B1 ? MATRIX_A : B0);
       }
       const xLast = (this.mt[NN - 1] & UM) | (this.mt[0] & LM);
-      this.mt[NN - 1] = this.mt[MM - 1] ^ (xLast >> 1n) ^ (xLast & 1n ? MATRIX_A : 0n);
+      this.mt[NN - 1] =
+        this.mt[MM - 1] ^ (xLast >> B1) ^ (xLast & B1 ? MATRIX_A : B0);
       this.mti = 0;
     }
 
     let x = this.mt[this.mti++];
-    x ^= (x >> 29n) & 0x5555555555555555n;
-    x ^= (x << 17n) & 0x71d67fffeda60000n;
-    x ^= (x << 37n) & 0xfff7eee000000000n;
-    x ^= x >> 43n;
+    x ^= (x >> B29) & TEMPER_M1;
+    x ^= (x << B17) & TEMPER_M2;
+    x ^= (x << B37) & TEMPER_M3;
+    x ^= x >> B43;
     return x & MASK_64;
   }
 
   // Tương đương uniform_int_distribution<ll> dist(l, r) (loại trừ hoàn toàn modulo bias bằng rejection sampling)
   public randIntBig(l: bigint, r: bigint): bigint {
     if (l >= r) return l;
-    const span = r - l + 1n;
-    const maxUnbiased = MASK_64 - ((MASK_64 + 1n) % span);
+    const span = r - l + B1;
+    const maxUnbiased = MASK_64 - (MOD_64 % span);
     let u = this.nextUint64();
     while (u > maxUnbiased) {
       u = this.nextUint64();

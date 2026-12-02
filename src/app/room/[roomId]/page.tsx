@@ -13,7 +13,11 @@ import {
 } from "firebase/database";
 import { db } from "@/lib/firebase";
 import { sound } from "@/lib/sound";
-import { compressImageToAvatarDataUrl } from "@/lib/avatar";
+import {
+  WALLPAPER_PRESETS,
+  compressImageToAvatarDataUrl,
+  compressImageToWallpaperDataUrl,
+} from "@/lib/avatar";
 import { useVoiceChat } from "@/hooks/useVoiceChat";
 import Board, {
   HotelSolidIcon,
@@ -26,7 +30,7 @@ import LoadingScreen from "@/components/LoadingScreen";
 import PlayerAvatar from "@/components/PlayerAvatar";
 import { MAPS } from "@/data/maps";
 import { GameRules, GameState, Tile } from "@/types/game";
-import { ChatMessage, LobbyPlayer, RoomData } from "@/types/room";
+import { ChatMessage, LobbyPlayer, RoomData, ViewerInfo } from "@/types/room";
 import { formatMoneyDelta, formatVNDShort } from "@/lib/format";
 import {
   PLAYER_COLORS,
@@ -42,6 +46,8 @@ import {
   declineTradeOffer,
   endTurn,
   forceUnstickGame,
+  getMatchActiveDurationSec,
+  getPauseVoteStats,
   getRecommendedStartingCash,
   groupHasAnyHouses,
   handleTurnTimeout,
@@ -66,8 +72,10 @@ import {
   waitInPrison,
 } from "@/engine/gameEngine";
 import {
+  ArrowDown,
   ArrowLeftRight,
   ArrowRight,
+  ArrowUp,
   Bot,
   Camera,
   Check,
@@ -77,8 +85,10 @@ import {
   Crown,
   Eye,
   GripHorizontal,
+  GripVertical,
   HelpCircle,
   Home,
+  Image as ImageIcon,
   KeyRound,
   Lightbulb,
   Lock,
@@ -107,10 +117,11 @@ import {
   X,
 } from "lucide-react";
 
-type UIThemeId = "bw";
+type UIThemeId = "bw" | "light";
 
 const UI_THEMES: { id: UIThemeId; name: string; swatch: string }[] = [
-  { id: "bw", name: "Đen trắng", swatch: "#101114" },
+  { id: "bw", name: "Đen – Trắng (Kính lỏng)", swatch: "#0e0f14" },
+  { id: "light", name: "Trắng – Đen (Kính sáng)", swatch: "#eef2f8" },
 ];
 
 const PRESENCE_STALE_MS = 40_000;
@@ -215,15 +226,23 @@ function RoomContent() {
   const [showGameGuide, setShowGameGuide] = useState(false);
   const [isDraggingSettingSlider, setIsDraggingSettingSlider] = useState(false);
   const [uiTheme, setUiTheme] = useState<UIThemeId>("bw");
-  const [diceSkin, setDiceSkin] = useState<DiceSkin>("obsidian");
-  const [leftWidth, setLeftWidth] = useState<number>(244);
-  const [rightWidth, setRightWidth] = useState<number>(288);
+  const [diceSkin, setDiceSkin] = useState<DiceSkin>("ivory");
+  const [leftWidth, setLeftWidth] = useState<number>(238);
+  const [rightWidth, setRightWidth] = useState<number>(292);
   const [chatOpen, setChatOpen] = useState(false);
-  const [chatPosition, setChatPosition] = useState({ x: 20, y: 20 });
-  const [chatHeightPx, setChatHeightPx] = useState<number | null>(null);
-  const [wallpaper, setWallpaper] = useState<string | null>(null);
+  const [chatOrbPos, setChatOrbPos] = useState<{ x: number; y: number }>({
+    x: 20,
+    y: 20,
+  });
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const [wallpaper, setWallpaper] = useState<string>("");
+  const [bgDim, setBgDim] = useState<number>(58);
   const [confirmDefeat, setConfirmDefeat] = useState(false);
-  const [propertySort, setPropertySort] = useState<"board" | "price" | "name">("board");
+  const [propertySort, setPropertySort] = useState<
+    "custom" | "board" | "group" | "price" | "name"
+  >("custom");
+  const [customPropOrder, setCustomPropOrder] = useState<number[]>([]);
+  const [draggingTileId, setDraggingTileId] = useState<number | null>(null);
   const [spotlightTileId, setSpotlightTileId] = useState<number | null>(null);
   const [boardScale, setBoardScale] = useState<number>(1);
   const [boardOffsetY, setBoardOffsetY] = useState<number>(0);
@@ -244,12 +263,20 @@ function RoomContent() {
   const lastStateSigRef = useRef<string | null>(null);
   const prevMoneyMapRef = useRef<Record<string, number> | null>(null);
   const seenTradeIdsRef = useRef<Set<string> | null>(null);
+  const prevChatCountRef = useRef<number | null>(null);
+  const chatOpenRef = useRef(false);
+  const orbDraggedRef = useRef(false);
   const lastTypingSentRef = useRef<number>(0);
   const typingIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const avatarFileInputRef = useRef<HTMLInputElement | null>(null);
   const wallpaperInputRef = useRef<HTMLInputElement | null>(null);
   const leavingIntentionallyRef = useRef(false);
+
+  useEffect(() => {
+    chatOpenRef.current = chatOpen;
+    if (chatOpen) setUnreadChatCount(0);
+  }, [chatOpen]);
 
   useEffect(() => {
     let id = localStorage.getItem("ctp_player_id");
@@ -261,10 +288,35 @@ function RoomContent() {
     const savedColor =
       localStorage.getItem("ctp_player_color") || PLAYER_COLORS[3];
     const savedAvatar = localStorage.getItem("ctp_player_avatar") || null;
-    const savedTheme: UIThemeId = "bw";
+    const rawTheme = localStorage.getItem("ctp_ui_theme");
+    const savedTheme: UIThemeId = rawTheme === "light" ? "light" : "bw";
     const savedSkin =
-      (localStorage.getItem("ctp_dice_skin") as DiceSkin) || "obsidian";
-    const savedWallpaper = localStorage.getItem("ctp_wallpaper");
+      (localStorage.getItem("ctp_dice_skin") as DiceSkin) || "ivory";
+    const savedWallpaper =
+      localStorage.getItem("ctp_custom_bg") ||
+      localStorage.getItem("ctp_wallpaper") ||
+      "";
+    const savedDim = Number(localStorage.getItem("ctp_custom_bg_dim") || "58");
+    try {
+      const savedOrder = JSON.parse(
+        localStorage.getItem(`ctp_prop_order_${roomId}`) || "[]"
+      );
+      if (Array.isArray(savedOrder)) {
+        setCustomPropOrder(savedOrder.filter((x) => typeof x === "number"));
+      }
+    } catch {}
+    try {
+      const savedPos = JSON.parse(
+        localStorage.getItem("ctp_chat_orb_pos") || "null"
+      );
+      if (
+        savedPos &&
+        typeof savedPos.x === "number" &&
+        typeof savedPos.y === "number"
+      ) {
+        setChatOrbPos(savedPos);
+      }
+    } catch {}
 
     document.documentElement.setAttribute("data-theme", savedTheme);
     setMyId(id);
@@ -274,7 +326,8 @@ function RoomContent() {
     setUiTheme(savedTheme);
     setDiceSkin(savedSkin);
     setWallpaper(savedWallpaper);
-  }, []);
+    setBgDim(Number.isFinite(savedDim) ? savedDim : 58);
+  }, [roomId]);
 
   // Tự nhả trạng thái trong suốt ngay khi người chơi thả chuột / ngón tay sau khi kéo thanh trượt Cài đặt
   useEffect(() => {
@@ -305,46 +358,80 @@ function RoomContent() {
 
   const handleResetLayoutToFitPC = () => {
     setExpandedBoard(false);
-    setLeftWidth(244);
-    setRightWidth(288);
-    setChatPosition({ x: 20, y: 20 });
+    setLeftWidth(238);
+    setRightWidth(292);
+    setChatOrbPos({ x: 20, y: 20 });
+    localStorage.setItem("ctp_chat_orb_pos", JSON.stringify({ x: 20, y: 20 }));
     setBoardScale(1);
     setBoardOffsetY(0);
     sound.playClick();
   };
 
-  const handleUploadWallpaper = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !file.type.startsWith("image/")) return;
-    if (file.size > 1_500_000) {
-      e.target.value = "";
-      return;
+  const applyRoomWallpaper = (url: string) => {
+    setWallpaper(url);
+    if (url) {
+      localStorage.setItem("ctp_custom_bg", url);
+      localStorage.setItem("ctp_wallpaper", url);
+    } else {
+      localStorage.removeItem("ctp_custom_bg");
+      localStorage.removeItem("ctp_wallpaper");
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const next = typeof reader.result === "string" ? reader.result : null;
-      setWallpaper(next);
-      if (next) localStorage.setItem("ctp_wallpaper", next);
-    };
-    reader.readAsDataURL(file);
-    e.target.value = "";
   };
 
-  const startChatDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest("button")) return;
-    const startX = e.clientX;
-    const startY = e.clientY;
-    const origin = chatPosition;
-    const move = (event: PointerEvent) => {
-      setChatPosition({
-        x: Math.max(8, Math.min(window.innerWidth - 320, origin.x + event.clientX - startX)),
-        y: Math.max(8, Math.min(window.innerHeight - 88, origin.y + event.clientY - startY)),
-      });
+  const handleUploadWallpaper = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file || !file.type.startsWith("image/")) return;
+    try {
+      const compressed = await compressImageToWallpaperDataUrl(file, 1440);
+      applyRoomWallpaper(compressed);
+      sound.playClick();
+    } catch {
+      // Bỏ qua nếu ảnh không hợp lệ
+    } finally {
+      e.target.value = "";
+    }
+  };
+
+  // Kéo-thả cục Chat nổi bằng chuột/ngón tay; nếu chỉ bấm nhẹ (<6px) thì tự mở/đóng khung Chat!
+  const handleChatOrbPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    e.preventDefault();
+    const startClientX = e.clientX;
+    const startClientY = e.clientY;
+    const base = chatOrbPos;
+    orbDraggedRef.current = false;
+
+    const move = (ev: PointerEvent) => {
+      const dx = ev.clientX - startClientX;
+      const dy = ev.clientY - startClientY;
+      if (Math.hypot(dx, dy) >= 6) {
+        orbDraggedRef.current = true;
+      }
+      if (!orbDraggedRef.current) return;
+      const nx = Math.max(10, Math.min(window.innerWidth - 68, base.x + dx));
+      const ny = Math.max(10, Math.min(window.innerHeight - 68, base.y - dy));
+      setChatOrbPos({ x: Math.round(nx), y: Math.round(ny) });
     };
-    const up = () => {
+
+    const up = (ev: PointerEvent) => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
+      if (orbDraggedRef.current) {
+        const dx = ev.clientX - startClientX;
+        const dy = ev.clientY - startClientY;
+        const nx = Math.max(10, Math.min(window.innerWidth - 68, base.x + dx));
+        const ny = Math.max(10, Math.min(window.innerHeight - 68, base.y - dy));
+        const finalPos = { x: Math.round(nx), y: Math.round(ny) };
+        setChatOrbPos(finalPos);
+        localStorage.setItem("ctp_chat_orb_pos", JSON.stringify(finalPos));
+      } else {
+        setChatOpen((v) => !v);
+        sound.playClick();
+      }
     };
+
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   };
@@ -423,46 +510,55 @@ function RoomContent() {
     };
   }, [roomId, myId]);
 
-  // Ghi nhận khách đang xem để phòng có thể hiển thị số người theo dõi.
+  // Ghi nhận người xem khi user đang xem (chưa vào bàn ở sảnh chờ HOẶC đang xem ván đấu đang diễn ra)
+  const isPlayingPlayerNow = Boolean(
+    room?.gameState
+      ? room.gameState.players?.some((p) => p.id === myId)
+      : room?.lobbyPlayers?.[myId]
+  );
+
   useEffect(() => {
     if (!roomId || !myId) return;
     const viewerRef = ref(db, `rooms/${roomId}/viewers/${myId}`);
+
+    if (isPlayingPlayerNow) {
+      remove(viewerRef).catch(() => {});
+      return;
+    }
+
     const disconnect = onDisconnect(viewerRef);
     disconnect.remove().catch(() => {});
-    set(viewerRef, {
-      id: myId,
-      name: myName || "Khán giả",
-      color: myColor,
-      avatar: myAvatar,
-      updatedAt: Date.now(),
-    }).catch(() => {});
+
+    const sendViewerHB = () => {
+      if (!leavingIntentionallyRef.current) {
+        set(viewerRef, {
+          id: myId,
+          name: myName || "Khán giả",
+          color: myColor,
+          avatar: myAvatar || null,
+          updatedAt: Date.now(),
+        }).catch(() => {});
+      }
+    };
+
+    sendViewerHB();
+    const hb = setInterval(sendViewerHB, 10_000);
+
     return () => {
+      clearInterval(hb);
       disconnect.cancel().catch(() => {});
       remove(viewerRef).catch(() => {});
     };
-  }, [roomId, myId, myName, myColor, myAvatar]);
+  }, [roomId, myId, myName, myColor, myAvatar, isPlayingPlayerNow]);
 
-  // ĐẾM THỜI GIAN THỰC ĐANG CHƠI (VÁN HIỆN TẠI) + TỔNG THỜI GIAN ĐÃ CHƠI TÍCH LŨY
+  // ĐẾM THỜI GIAN THỰC VÁN HIỆN TẠI (KHÔNG TÍNH KHI ĐANG TẠM DỪNG)
   useEffect(() => {
     const timer = setInterval(() => {
       setTypingTick((t) => t + 1);
       const gs = normalizeGameState(room?.gameState);
-      if (gs && gs.phase === "playing") {
-        if (gs.startedAt && gs.startedAt > 0) {
-          const currentPauseDelta =
-            gs.paused && gs.pauseStartedAt
-              ? Math.max(0, Date.now() - gs.pauseStartedAt)
-              : 0;
-          const activeMs = Math.max(
-            0,
-            Date.now() -
-              gs.startedAt -
-              (gs.pausedAccumulatedMs || 0) -
-              currentPauseDelta
-          );
-          setMatchElapsedSec(Math.floor(activeMs / 1000));
-        }
-      } else if (!gs) {
+      if (gs && (gs.phase === "playing" || gs.phase === "finished")) {
+        setMatchElapsedSec(getMatchActiveDurationSec(gs));
+      } else {
         setMatchElapsedSec(0);
       }
     }, 1000);
@@ -608,8 +704,21 @@ function RoomContent() {
 
   const chatCount = Object.keys(room?.chat || {}).length;
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [chatCount]);
+    if (prevChatCountRef.current === null) {
+      prevChatCountRef.current = chatCount;
+    } else if (chatCount > prevChatCountRef.current) {
+      const diff = chatCount - prevChatCountRef.current;
+      prevChatCountRef.current = chatCount;
+      if (!chatOpenRef.current) {
+        setUnreadChatCount((c) => c + diff);
+      }
+    } else {
+      prevChatCountRef.current = chatCount;
+    }
+    if (chatOpen) {
+      chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [chatCount, chatOpen]);
 
   // CHỐNG KẸT TUYỆT ĐỐI CHO PHA DI CHUYỂN ("moving"): Nếu quá 4.2s mà tab người đi bị ẩn / mạng trễ chưa kịp gọi completeMovement thì tự động chốt luôn!
   useEffect(() => {
@@ -689,33 +798,25 @@ function RoomContent() {
     setMuted(!muted);
   };
 
-  // Kéo chỉnh độ rộng cột Trái / Phải / Chiều cao khung Chat
-  const startChatHeightResize = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const startY = e.clientY;
-    const baseH = chatHeightPx ?? 340;
-    const onMove = (ev: PointerEvent) => {
-      const delta = startY - ev.clientY;
-      setChatHeightPx(Math.min(620, Math.max(140, baseH + delta)));
-    };
-    const onUp = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
+  const handleSelectTileFromBoardOrList = (t: Tile | null) => {
+    setSelectedTile(t);
+    if (!t) {
+      setSpotlightTileId(null);
+    } else if (myInGamePlayer && gameState?.properties[t.id]?.ownerId !== myId) {
+      setSpotlightTileId(null);
+    }
   };
 
   if (notFound) {
     return (
       <main className="theme-shell flex min-h-screen flex-col items-center justify-center space-y-4 px-4 text-center">
         <p className="text-base font-semibold opacity-80">
-          Phòng <b className="text-purple-400">{roomId}</b> đã giải tán hoặc
+          Phòng <b className="text-white">{roomId}</b> đã giải tán hoặc
           không tồn tại.
         </p>
         <button
           onClick={() => router.push("/")}
-          className="rounded-2xl bg-[#7c4dff] px-6 py-3 text-sm font-bold text-white hover:bg-[#8d62ff] transition"
+          className="liquid-btn-primary rounded-2xl px-6 py-3 text-sm font-black transition"
         >
           Về trang chủ
         </button>
@@ -732,15 +833,39 @@ function RoomContent() {
   const lobbyList: LobbyPlayer[] = Object.values(room.lobbyPlayers || {}).sort(
     (a, b) => a.joinedAt - b.joinedAt
   );
-  const playerIds = new Set((gameState?.players || []).map((p) => p.id));
-  const activeViewerCount = new Set([
-    ...Object.keys(room.viewers || {}),
-    ...Object.entries(room.presence || {})
-      .filter(([, lastSeen]) => Date.now() - lastSeen < PRESENCE_STALE_MS)
-      .map(([id]) => id),
-  ]).size - [...playerIds].filter((id) =>
-    (room.presence || {})[id] || (room.viewers || {})[id]
-  ).length;
+  const nowSnapshot = Date.now();
+  const occupiedIds = new Set(
+    gameState
+      ? gameState.players.map((p) => p.id)
+      : lobbyList.map((p) => p.id)
+  );
+  const viewerMap = new Map<string, ViewerInfo>();
+  Object.values(room.viewers || {}).forEach((v) => {
+    if (
+      v?.id &&
+      !occupiedIds.has(v.id) &&
+      nowSnapshot - (v.updatedAt || 0) < PRESENCE_STALE_MS
+    ) {
+      viewerMap.set(v.id, v);
+    }
+  });
+  Object.entries(room.presence || {}).forEach(([uid, ts]) => {
+    if (
+      !occupiedIds.has(uid) &&
+      nowSnapshot - ts < PRESENCE_STALE_MS &&
+      !viewerMap.has(uid)
+    ) {
+      viewerMap.set(uid, {
+        id: uid,
+        name: uid === myId ? myName || "Khách" : `Người xem #${uid.slice(-4)}`,
+        color: "#a1a1aa",
+        avatar: uid === myId ? myAvatar : null,
+        updatedAt: ts,
+      });
+    }
+  });
+  const activeViewers = Array.from(viewerMap.values());
+  const pauseVoteStats = gameState ? getPauseVoteStats(gameState) : null;
   const isJoinedLobby = Boolean(room.lobbyPlayers?.[myId]);
   const currentMap =
     MAPS.find((m) => m.id === (gameState?.mapId || room.mapId)) || MAPS[0];
@@ -996,7 +1121,7 @@ function RoomContent() {
       room.lobbyPlayers?.[myId]?.name ||
       myName ||
       "Người chơi";
-    await pushGameState(togglePauseGame(gameState, actor));
+    await pushGameState(togglePauseGame(gameState, actor, myId));
   };
 
   void typingTick;
@@ -1019,11 +1144,60 @@ function RoomContent() {
           (t) => gameState.properties[t.id]?.ownerId === myId
         )
       : [];
+
   const sortedOwnedTiles = [...myOwnedTiles].sort((a, b) => {
+    if (propertySort === "custom") {
+      const ia = customPropOrder.indexOf(a.id);
+      const ib = customPropOrder.indexOf(b.id);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return a.id - b.id;
+    }
+    if (propertySort === "group") {
+      const ga = a.group || a.type;
+      const gb = b.group || b.type;
+      if (ga !== gb) return ga.localeCompare(gb, "vi");
+      return a.id - b.id;
+    }
     if (propertySort === "price") return (b.price || 0) - (a.price || 0);
     if (propertySort === "name") return a.name.localeCompare(b.name, "vi");
     return a.id - b.id;
   });
+
+  const commitCustomOrder = (orderedIds: number[]) => {
+    setPropertySort("custom");
+    setCustomPropOrder(orderedIds);
+    localStorage.setItem(
+      `ctp_prop_order_${roomId}`,
+      JSON.stringify(orderedIds)
+    );
+  };
+
+  const moveOwnedTileOrder = (tileId: number, dir: -1 | 1) => {
+    const baseIds = sortedOwnedTiles.map((t) => t.id);
+    const idx = baseIds.indexOf(tileId);
+    const targetIdx = idx + dir;
+    if (idx === -1 || targetIdx < 0 || targetIdx >= baseIds.length) return;
+    const copy = [...baseIds];
+    [copy[idx], copy[targetIdx]] = [copy[targetIdx], copy[idx]];
+    commitCustomOrder(copy);
+    sound.playClick();
+  };
+
+  const dropOwnedTileOnto = (targetTileId: number) => {
+    if (draggingTileId === null || draggingTileId === targetTileId) return;
+    const baseIds = sortedOwnedTiles.map((t) => t.id);
+    const fromIdx = baseIds.indexOf(draggingTileId);
+    const toIdx = baseIds.indexOf(targetTileId);
+    if (fromIdx === -1 || toIdx === -1) return;
+    const copy = [...baseIds];
+    const [moved] = copy.splice(fromIdx, 1);
+    copy.splice(toIdx, 0, moved);
+    setDraggingTileId(null);
+    commitCustomOrder(copy);
+    sound.playClick();
+  };
 
   const startingCashTr = Math.round(room.rules.startingCash / 1_000_000);
 
@@ -1035,9 +1209,9 @@ function RoomContent() {
     <div className="flex w-full max-w-sm flex-col items-center space-y-5 text-center text-white">
       <div className="space-y-1">
         <h3 className="text-base sm:text-lg font-bold">
-          Chọn ngoại hình & Avatar sảnh chờ
+          Chọn ngoại hình &amp; Avatar sảnh chờ
         </h3>
-        <p className="text-xs text-[#9b8ec0]">
+        <p className="text-xs text-zinc-400">
           Tải ảnh đại diện riêng của bạn và chọn màu viền phát sáng
         </p>
       </div>
@@ -1050,7 +1224,7 @@ function RoomContent() {
             type="button"
             onClick={() => avatarFileInputRef.current?.click()}
             title="Tải ảnh Avatar từ máy"
-            className="absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full bg-[#7c4dff] text-white shadow-lg hover:bg-[#8d62ff] transition"
+            className="liquid-btn-primary absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full shadow-lg transition"
           >
             <Camera className="h-4 w-4" />
           </button>
@@ -1060,7 +1234,7 @@ function RoomContent() {
           <button
             type="button"
             onClick={() => avatarFileInputRef.current?.click()}
-            className="rounded-lg bg-white/10 px-2.5 py-1 font-bold text-purple-200 hover:bg-white/20 transition"
+            className="liquid-pill rounded-lg px-2.5 py-1 font-bold text-zinc-200 hover:text-white transition"
           >
             Tải ảnh Avatar
           </button>
@@ -1081,7 +1255,7 @@ function RoomContent() {
         onChange={(e) => setMyName(e.target.value)}
         placeholder="Tên hiển thị..."
         maxLength={18}
-        className="w-56 rounded-xl border border-white/15 bg-[#1b1430]/90 px-4 py-2 text-center text-sm font-bold text-white focus:border-purple-400 focus:outline-none"
+        className="theme-sub w-56 rounded-xl px-4 py-2 text-center text-sm font-bold text-white focus:outline-none"
       />
 
       <div className="grid grid-cols-4 gap-3.5 sm:gap-4 py-0.5">
@@ -1111,7 +1285,7 @@ function RoomContent() {
       <button
         onClick={handleJoinOrSaveAppearance}
         disabled={!isJoinedLobby && lobbyList.length >= room.rules.maxPlayers}
-        className="inline-flex items-center gap-2 rounded-xl bg-[#7c4dff] px-7 py-3 text-sm font-extrabold text-white shadow-[0_8px_28px_rgba(124,77,255,0.5)] hover:bg-[#8d62ff] disabled:opacity-40 transition"
+        className="liquid-btn-primary inline-flex items-center gap-2 rounded-xl px-7 py-3 text-sm font-black disabled:opacity-40 transition"
       >
         <span>{isJoinedLobby ? "Lưu Avatar & Màu" : "Vào bàn chơi"}</span>
         <ArrowRight className="h-4 w-4" />
@@ -1119,13 +1293,71 @@ function RoomContent() {
     </div>
   ) : null;
 
+  const viewersCardNode = (
+    <div className="theme-panel rounded-2xl border p-3 space-y-2">
+      <div className="flex items-center justify-between text-xs font-bold text-zinc-400">
+        <span className="flex items-center gap-1.5 text-white">
+          <Eye className="h-3.5 w-3.5 text-zinc-200" /> Người xem (
+          {activeViewers.length})
+        </span>
+        {!isPlayingPlayerNow && (
+          <span className="liquid-pill rounded-md px-1.5 py-0.5 text-[9px] font-bold text-zinc-100">
+            Bạn đang xem
+          </span>
+        )}
+      </div>
+
+      {activeViewers.length === 0 ? (
+        <p className="text-[11px] text-zinc-500">
+          Chưa có người xem ngoài bàn.
+        </p>
+      ) : (
+        <div className="max-h-28 space-y-1.5 overflow-y-auto pr-0.5">
+          {activeViewers.map((v) => (
+            <div
+              key={v.id}
+              className="theme-sub flex items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-xs"
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <PlayerAvatar
+                  color={v.color || "#a1a1aa"}
+                  avatar={v.avatar}
+                  size="sm"
+                  glow={v.id === myId}
+                />
+                <span className="truncate font-semibold text-zinc-100">
+                  {v.name}
+                </span>
+              </div>
+              <span className="liquid-pill shrink-0 rounded-md px-1.5 py-0.5 text-[9px] font-bold text-zinc-300">
+                {v.id === myId ? "Bạn" : "Đang xem"}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
   const effectiveLeftW = expandedBoard ? 196 : leftWidth;
   const effectiveRightW = expandedBoard ? 232 : rightWidth;
 
   return (
     <main
       className={`theme-shell min-h-screen lg:h-screen lg:overflow-hidden p-1.5 ${wallpaper ? "has-custom-wallpaper" : ""}`}
-      style={wallpaper ? { backgroundImage: `linear-gradient(rgba(0,0,0,.50), rgba(0,0,0,.65)), url(${wallpaper})`, backgroundSize: "cover", backgroundPosition: "center", backgroundAttachment: "fixed" } : undefined}
+      style={
+        wallpaper
+          ? {
+              backgroundImage: `linear-gradient(rgba(0,0,0,${bgDim / 100}), rgba(0,0,0,${Math.min(
+                0.92,
+                bgDim / 100 + 0.14
+              )})), url(${wallpaper})`,
+              backgroundSize: "cover",
+              backgroundPosition: "center",
+              backgroundAttachment: "fixed",
+            }
+          : undefined
+      }
     >
       <input
         ref={avatarFileInputRef}
@@ -1158,10 +1390,10 @@ function RoomContent() {
               <div />
 
               <div className="flex items-center gap-1">
-                <span title="Người đang xem phòng" className="theme-sub inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold text-zinc-200">
-                  <Eye className="h-3.5 w-3.5" /> {Math.max(0, activeViewerCount)} xem
+                <span title="Người đang xem phòng" className="liquid-pill inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold text-zinc-100">
+                  <Eye className="h-3.5 w-3.5" /> {activeViewers.length} xem
                 </span>
-                <span className="rounded-lg bg-purple-500/15 px-2 py-0.5 text-[10px] font-mono font-bold text-purple-400">
+                <span className="liquid-pill rounded-lg px-2 py-0.5 text-[10px] font-mono font-bold text-white">
                   #{roomId}
                 </span>
                 <button
@@ -1193,8 +1425,8 @@ function RoomContent() {
                 }
                 className={`flex flex-1 items-center justify-center gap-1 rounded-xl py-2 text-xs font-bold transition ${
                   micOn
-                    ? "bg-emerald-600 text-white shadow-[0_0_18px_rgba(16,185,129,0.5)]"
-                    : "theme-sub text-gray-300 hover:brightness-110"
+                    ? "liquid-btn-primary shadow-[0_0_18px_rgba(255,255,255,0.28)]"
+                    : "theme-sub text-zinc-200 hover:brightness-110"
                 }`}
               >
                 {micOn ? (
@@ -1203,7 +1435,7 @@ function RoomContent() {
                   </>
                 ) : (
                   <>
-                    <MicOff className="h-3.5 w-3.5 text-gray-400" /> Mic
+                    <MicOff className="h-3.5 w-3.5 text-zinc-400" /> Mic
                   </>
                 )}
               </button>
@@ -1211,12 +1443,12 @@ function RoomContent() {
               <button
                 onClick={toggleSound}
                 title={muted ? "Bật âm thanh game" : "Tắt âm thanh game"}
-                className="theme-sub rounded-xl p-2 text-gray-300 hover:brightness-110 transition"
+                className="theme-sub rounded-xl p-2 text-zinc-200 hover:brightness-110 transition"
               >
                 {muted ? (
-                  <VolumeX className="h-4 w-4 text-rose-400" />
+                  <VolumeX className="h-4 w-4 text-zinc-400" />
                 ) : (
-                  <Volume2 className="h-4 w-4 text-purple-400" />
+                  <Volume2 className="h-4 w-4 text-white" />
                 )}
               </button>
 
@@ -1225,8 +1457,8 @@ function RoomContent() {
                   setShowGameGuide(false);
                   setShowUISettings(true);
                 }}
-                title="Cài đặt Giao diện, Chỉnh sân chơi, Gỡ kẹt Bot & Giải thích luật (?)"
-                className="rounded-xl bg-purple-500/20 p-2 text-purple-400 hover:bg-purple-500/35 transition"
+                title="Cài đặt Giao diện, Hình nền, Chỉnh sân chơi, Gỡ kẹt Bot & Giải thích luật (?)"
+                className="liquid-pill rounded-xl p-2 text-white hover:brightness-125 transition"
               >
                 <SlidersHorizontal className="h-4 w-4" />
               </button>
@@ -1236,19 +1468,26 @@ function RoomContent() {
                   onClick={handleTogglePause}
                   title={
                     gameState.paused
-                      ? "Tiếp tục trận đấu"
-                      : "Tạm dừng trận đấu"
+                      ? `Bỏ phiếu tiếp tục trận đấu (${pauseVoteStats?.votes.length || 0}/${pauseVoteStats?.required || 1})`
+                      : `Bỏ phiếu tạm dừng trận đấu (cần ≥50%: ${pauseVoteStats?.votes.length || 0}/${pauseVoteStats?.required || 1})`
                   }
-                  className={`rounded-xl p-2 transition ${
+                  className={`relative rounded-xl p-2 transition ${
                     gameState.paused
-                      ? "bg-amber-500 text-[#120d1d] shadow-[0_0_14px_rgba(245,158,11,0.55)]"
-                      : "theme-sub text-amber-300 hover:brightness-110"
+                      ? "bg-white text-black shadow-[0_0_14px_rgba(255,255,255,0.45)]"
+                      : pauseVoteStats && pauseVoteStats.votes.length > 0
+                        ? "liquid-btn-primary"
+                        : "theme-sub text-zinc-100 hover:brightness-110"
                   }`}
                 >
                   {gameState.paused ? (
                     <Play className="h-4 w-4 fill-current" />
                   ) : (
                     <Pause className="h-4 w-4" />
+                  )}
+                  {!gameState.paused && pauseVoteStats && pauseVoteStats.votes.length > 0 && (
+                    <span className="absolute -right-1 -top-1 rounded-full bg-white px-1 text-[9px] font-black leading-tight text-black shadow">
+                      {pauseVoteStats.votes.length}/{pauseVoteStats.required}
+                    </span>
                   )}
                 </button>
               )}
@@ -1257,22 +1496,27 @@ function RoomContent() {
                 <button
                   onClick={handleResetToLobby}
                   title="Về sảnh chờ / Đổi luật"
-                  className="theme-sub rounded-xl p-2 text-gray-300 hover:brightness-110 transition"
+                  className="theme-sub rounded-xl p-2 text-zinc-200 hover:brightness-110 transition"
                 >
                   <RotateCcw className="h-4 w-4" />
                 </button>
               )}
             </div>
 
-            {/* Thời gian trận hiện tại, tự dừng khi trận bị pause */}
-            <div className="theme-sub flex items-center justify-between rounded-xl border px-2.5 py-1.5 text-[10px] font-semibold text-gray-300">
-              <span className="inline-flex items-center gap-1">
-                <Clock className="h-3 w-3 text-emerald-400" />
+            {/* Thời gian thực của ván hiện tại (tự dừng khi tạm dừng) */}
+            <div className="theme-sub flex items-center justify-between rounded-xl border px-2.5 py-1.5 text-[10px] font-semibold text-zinc-300">
+              <span className="inline-flex items-center gap-1.5">
+                <Clock className="h-3 w-3 text-white" />
                 <span>Ván này:</span>
-                <b className="font-mono text-emerald-400">
+                <b className="font-mono text-white">
                   {formatPlayDuration(matchElapsedSec)}
                 </b>
               </span>
+              {gameState?.paused && (
+                <span className="rounded bg-white/15 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                  TẠM DỪNG
+                </span>
+              )}
             </div>
 
             {micError && (
@@ -1283,16 +1527,16 @@ function RoomContent() {
           </div>
 
           <div className="theme-panel shrink-0 rounded-2xl border p-3 space-y-1.5">
-            <div className="text-[11px] font-semibold text-[#9b8ec0]">
+            <div className="text-[11px] font-semibold text-zinc-400">
               Share this game
             </div>
             <div className="flex items-center gap-1.5">
-              <div className="theme-sub flex-1 truncate rounded-xl px-2.5 py-1.5 text-[11px] font-mono text-gray-300">
+              <div className="theme-sub flex-1 truncate rounded-xl px-2.5 py-1.5 text-[11px] font-mono text-zinc-200">
                 p35.td/room/{roomId}
               </div>
               <button
                 onClick={handleCopyInvite}
-                className="flex shrink-0 items-center gap-1 rounded-xl bg-[#7c4dff] px-2.5 py-1.5 text-xs font-bold text-white hover:bg-[#8d62ff] transition"
+                className="liquid-btn-primary flex shrink-0 items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-bold transition"
               >
                 {copied ? (
                   <Check className="h-3.5 w-3.5" />
@@ -1309,7 +1553,7 @@ function RoomContent() {
               <button
                 onClick={handleStartGame}
                 disabled={lobbyList.length < 2}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#7c4dff] py-2.5 text-sm font-extrabold text-white shadow-lg shadow-purple-600/30 hover:bg-[#8d62ff] disabled:opacity-40 transition"
+                className="liquid-btn-primary flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-extrabold disabled:opacity-40 transition"
               >
                 <Play className="h-4 w-4" />
                 {lobbyList.length < 2
@@ -1319,110 +1563,13 @@ function RoomContent() {
               {lobbyList.length < room.rules.maxPlayers && (
                 <button
                   onClick={handleAddBot}
-                  className="theme-sub flex w-full items-center justify-center gap-2 rounded-xl border py-2 text-xs font-bold text-purple-400 hover:brightness-110 transition"
+                  className="liquid-pill flex w-full items-center justify-center gap-2 rounded-xl py-2 text-xs font-bold text-white hover:brightness-125 transition"
                 >
                   <Bot className="h-4 w-4" /> + Thêm Bot AI
                 </button>
               )}
             </div>
           )}
-
-          {/* Khung chat đã chuyển thành cửa sổ nổi kéo-thả */}
-          <div
-            onPointerDown={startChatHeightResize}
-            title="Giữ chuột kéo lên / kéo xuống để chỉnh chiều cao khung Chat"
-            className="hidden"
-          >
-            <GripHorizontal className="h-3.5 w-3.5 text-gray-500" />
-          </div>
-
-          {/* Khung Chat */}
-          <div
-            style={
-              chatHeightPx
-                ? { height: `${chatHeightPx}px`, flex: "none" }
-                : undefined
-            }
-            className="hidden"
-          >
-            <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-[#9b8ec0]">
-              <span>Chat</span>
-              {chatHeightPx !== null && (
-                <button
-                  type="button"
-                  onClick={() => setChatHeightPx(null)}
-                  className="text-[10px] font-semibold text-purple-400 hover:underline"
-                >
-                  Tự giãn
-                </button>
-              )}
-            </div>
-            <div className="flex-1 space-y-1.5 overflow-y-auto pr-1 text-xs">
-              {chatList.length === 0 ? (
-                <div className="flex h-full items-center justify-center text-[11px] text-gray-500">
-                  No messages yet
-                </div>
-              ) : (
-                chatList.map((msg) => (
-                  <div
-                    key={msg.id}
-                    className="theme-sub rounded-xl px-2.5 py-1.5 break-words"
-                  >
-                    <span
-                      className="font-bold"
-                      style={{ color: msg.senderColor }}
-                    >
-                      {msg.senderName}:{" "}
-                    </span>
-                    <span className="text-gray-200">{msg.text}</span>
-                  </div>
-                ))
-              )}
-              <div ref={chatEndRef} />
-            </div>
-
-            {/* HIỆN NGƯỜI ĐANG SOẠN TIN NHẮN */}
-            {activeTypers.length > 0 && (
-              <div className="mt-1.5 flex items-center gap-1.5 truncate px-1 text-[10px] font-semibold text-purple-300">
-                <span className="inline-flex items-center gap-0.5">
-                  <span className="h-1.5 w-1.5 rounded-full bg-purple-400 animate-bounce" />
-                  <span
-                    style={{ animationDelay: "120ms" }}
-                    className="h-1.5 w-1.5 rounded-full bg-purple-400 animate-bounce"
-                  />
-                  <span
-                    style={{ animationDelay: "240ms" }}
-                    className="h-1.5 w-1.5 rounded-full bg-purple-400 animate-bounce"
-                  />
-                </span>
-                <span className="truncate">
-                  <b
-                    style={{ color: activeTypers[0].color }}
-                    className="font-extrabold"
-                  >
-                    {activeTypers.map((t) => t.name).join(", ")}
-                  </b>{" "}
-                  đang soạn tin nhắn...
-                </span>
-              </div>
-            )}
-
-            <form onSubmit={handleSendChat} className="mt-2 flex gap-1.5">
-              <input
-                value={chatInput}
-                onChange={(e) => handleChatInputChange(e.target.value)}
-                onBlur={clearMyTyping}
-                placeholder="Nhắn tin..."
-                className="theme-sub flex-1 rounded-xl border px-3 py-2 text-xs text-white focus:border-purple-400 focus:outline-none"
-              />
-              <button
-                type="submit"
-                className="rounded-xl bg-[#7c4dff] px-3 text-white hover:bg-[#8d62ff] transition"
-              >
-                <Send className="h-3.5 w-3.5" />
-              </button>
-            </form>
-          </div>
         </aside>
 
         {/* ==================== CỘT GIỮA: SÂN CHƠI SẠCH THOÁNG (ĐÃ ĐƯA PHẦN CHỈNH VÀO CÀI ĐẶT!) ==================== */}
@@ -1467,7 +1614,7 @@ function RoomContent() {
             selectedTile={selectedTile}
             spotlightTileId={spotlightTileId}
             preGameOverlay={appearanceSelectorNode}
-            onSelectTile={setSelectedTile}
+            onSelectTile={handleSelectTileFromBoardOrList}
             canControl={isMyTurn}
             onRoll={(manualBowl) => {
               if (!gameState || !isMyTurn) return;
@@ -1556,6 +1703,7 @@ function RoomContent() {
             }
             onTogglePause={handleTogglePause}
             onResetToLobby={handleResetToLobby}
+            onOpenTrade={() => setShowTradeModal(true)}
           />
         </section>
 
@@ -1564,16 +1712,16 @@ function RoomContent() {
           {!gameState ? (
             <>
               <div className="theme-panel rounded-2xl border p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between text-xs font-bold text-[#9b8ec0]">
-                  <span className="flex items-center gap-1.5">
+                <div className="flex items-center justify-between text-xs font-bold text-zinc-400">
+                  <span className="flex items-center gap-1.5 text-white">
                     <Users className="h-3.5 w-3.5" /> Players ({lobbyList.length}/
                     {room.rules.maxPlayers})
                   </span>
                 </div>
 
                 {lobbyList.length === 0 ? (
-                  <p className="py-2 text-xs text-gray-500">
-                    Hãy chọn ngoại hình & Avatar trên bàn cờ để tham gia!
+                  <p className="py-2 text-xs text-zinc-400">
+                    Hãy chọn ngoại hình &amp; Avatar trên bàn cờ để tham gia!
                   </p>
                 ) : (
                   lobbyList.map((p) => {
@@ -1582,16 +1730,18 @@ function RoomContent() {
                     return (
                       <div
                         key={p.id}
-                        className="theme-sub flex items-center justify-between rounded-xl border px-3 py-2 text-xs"
+                        className="theme-sub group flex items-center justify-between rounded-xl border px-3 py-2 text-xs"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <PlayerAvatar
-                            color={p.color}
-                            avatar={p.avatar}
-                            size="sm"
-                            glow
-                            speaking={isSpeaking}
-                          />
+                          <div className="shrink-0 transition-transform duration-200 group-hover:scale-110">
+                            <PlayerAvatar
+                              color={p.color}
+                              avatar={p.avatar}
+                              size="sm"
+                              glow
+                              speaking={isSpeaking}
+                            />
+                          </div>
                           <div className="flex items-center gap-1.5 font-bold text-white truncate">
                             <span className="truncate">{p.name}</span>
                             {hasMic && (
@@ -1610,25 +1760,25 @@ function RoomContent() {
                           {p.id === myId && (
                             <button
                               onClick={() => setEditingAppearance(true)}
-                              className="flex items-center gap-1 rounded-lg border border-white/15 bg-white/10 px-2 py-1 text-[10px] font-semibold text-white hover:bg-white/20"
+                              className="liquid-pill flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-semibold text-white hover:brightness-125"
                             >
                               <Palette className="h-3 w-3" /> Avatar
                             </button>
                           )}
                           {p.id === room.hostId && (
-                            <span className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-400">
+                            <span className="liquid-pill inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-bold text-white">
                               <Crown className="h-3 w-3" /> Host
                             </span>
                           )}
                           {p.isBot && (
                             <>
-                              <span className="rounded-lg bg-purple-500/20 px-2 py-0.5 text-[10px] font-bold text-purple-400">
+                              <span className="liquid-pill rounded-lg px-2 py-0.5 text-[10px] font-bold text-zinc-200">
                                 BOT
                               </span>
                               {isHost && (
                                 <button
                                   onClick={() => handleRemoveBot(p.id)}
-                                  className="rounded p-1 text-gray-400 hover:text-rose-400"
+                                  className="rounded p-1 text-zinc-400 hover:text-rose-400"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </button>
@@ -1642,20 +1792,22 @@ function RoomContent() {
                 )}
               </div>
 
+              {viewersCardNode}
+
               <div className="theme-panel rounded-2xl border p-4 space-y-4 text-xs">
-                <div className="flex items-center justify-between font-bold text-[#9b8ec0]">
-                  <span className="flex items-center gap-1.5">
+                <div className="flex items-center justify-between font-bold text-zinc-400">
+                  <span className="flex items-center gap-1.5 text-white">
                     <Settings className="h-3.5 w-3.5" /> Game settings
                   </span>
                   {!isHost && (
-                    <span className="text-[10px] text-gray-500">Chỉ xem</span>
+                    <span className="text-[10px] text-zinc-500">Chỉ xem</span>
                   )}
                 </div>
 
                 <div className="flex items-center justify-between">
                   <div>
                     <div className="font-semibold text-white">Maximum players</div>
-                    <div className="text-[10px] text-gray-400">
+                    <div className="text-[10px] text-zinc-400">
                       Số người tối đa trong bàn
                     </div>
                   </div>
@@ -1682,10 +1834,10 @@ function RoomContent() {
 
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <KeyRound className="h-4 w-4 text-gray-400" />
+                    <KeyRound className="h-4 w-4 text-zinc-400" />
                     <div>
                       <div className="font-semibold text-white">Private room</div>
-                      <div className="text-[10px] text-gray-400">
+                      <div className="text-[10px] text-zinc-400">
                         Chỉ vào được bằng mã / link mời
                       </div>
                     </div>
@@ -1695,31 +1847,35 @@ function RoomContent() {
                     onClick={handleTogglePrivate}
                     className={`inline-flex h-5 w-9 items-center rounded-full p-0.5 transition ${
                       room.isPrivate
-                        ? "bg-[#7c4dff] justify-end"
-                        : "bg-gray-600 justify-start"
+                        ? "bg-white justify-end"
+                        : "bg-zinc-700 justify-start"
                     }`}
                   >
-                    <span className="h-4 w-4 rounded-full bg-white shadow" />
+                    <span
+                      className={`h-4 w-4 rounded-full shadow ${
+                        room.isPrivate ? "bg-black" : "bg-white"
+                      }`}
+                    />
                   </button>
                 </div>
 
                 {/* TIỀN KHỞI ĐIỂM + NÚT GỢI Ý GẤP 1,5 LẦN Ô ĐẤT ĐẮT NHẤT */}
-                <div className="space-y-2 border-t border-white/[0.07] pt-3">
+                <div className="space-y-2 border-t border-white/[0.08] pt-3">
                   <div className="flex items-center justify-between">
                     <span className="flex items-center gap-1.5 font-semibold text-white">
-                      <Coins className="h-3.5 w-3.5 text-amber-400" /> Tiền khởi điểm
+                      <Coins className="h-3.5 w-3.5 text-zinc-200" /> Tiền khởi điểm
                     </span>
-                    <span className="font-extrabold text-amber-400">
+                    <span className="font-extrabold text-white">
                       {formatVNDShort(room.rules.startingCash)}
                     </span>
                   </div>
 
-                  <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 p-2.5 space-y-1.5">
-                    <div className="flex items-start gap-1.5 text-[11px] leading-snug text-amber-500">
-                      <Lightbulb className="h-3.5 w-3.5 shrink-0 text-amber-400 mt-0.5" />
+                  <div className="theme-sub rounded-xl border p-2.5 space-y-1.5">
+                    <div className="flex items-start gap-1.5 text-[11px] leading-snug text-zinc-200">
+                      <Lightbulb className="h-3.5 w-3.5 shrink-0 text-white mt-0.5" />
                       <span>
                         Gợi ý: <b>{cashRec.recommendedTr} Triệu ₫</b>{" "}
-                        <span className="text-[10px] opacity-90">
+                        <span className="text-[10px] text-zinc-400">
                           ({cashRec.multiplierText})
                         </span>
                       </span>
@@ -1734,7 +1890,7 @@ function RoomContent() {
                               startingCash: cashRec.recommended,
                             });
                           }}
-                          className="w-full rounded-lg bg-amber-400 py-1 text-[11px] font-black text-[#161026] hover:bg-amber-300 transition"
+                          className="liquid-btn-primary w-full rounded-lg py-1 text-[11px] font-black transition"
                         >
                           Áp dụng mức gợi ý {cashRec.recommendedTr} Tr (×1,5)
                         </button>
@@ -1753,7 +1909,6 @@ function RoomContent() {
                       onFocus={() => setCashDraft(String(startingCashTr))}
                       onChange={(e) => {
                         const digitsOnly = e.target.value.replace(/[^\d]/g, "");
-                        // Cho phép xóa trắng "" để gõ số mới, cho phép nhập "0", và tự bỏ số 0 ở đầu khi gõ tiếp số khác (VD "0" -> gõ "5" thành "5")!
                         const cleaned =
                           digitsOnly.length > 1
                             ? digitsOnly.replace(/^0+/, "") || "0"
@@ -1772,9 +1927,9 @@ function RoomContent() {
                         }
                         setCashDraft(null);
                       }}
-                      className="theme-sub w-full rounded-xl border px-3 py-1.5 text-xs font-bold text-amber-400 focus:border-purple-400 focus:outline-none disabled:opacity-60"
+                      className="theme-sub w-full rounded-xl border px-3 py-1.5 text-xs font-bold text-white focus:border-white/50 focus:outline-none disabled:opacity-60"
                     />
-                    <span className="shrink-0 text-[11px] font-bold text-gray-400">
+                    <span className="shrink-0 text-[11px] font-bold text-zinc-400">
                       Triệu ₫
                     </span>
                   </div>
@@ -1791,8 +1946,8 @@ function RoomContent() {
                           }}
                           className={`rounded-lg px-2 py-1 text-[10px] font-bold transition ${
                             startingCashTr === tr && cashDraft === null
-                              ? "bg-[#7c4dff] text-white"
-                              : "theme-sub text-gray-400 hover:text-white"
+                              ? "liquid-btn-primary"
+                              : "theme-sub text-zinc-400 hover:text-white"
                           }`}
                         >
                           {tr} Tr
@@ -1803,10 +1958,10 @@ function RoomContent() {
                 </div>
 
                 {/* Danh sách 9 Bản đồ */}
-                <div className="space-y-2 border-t border-white/[0.07] pt-3">
+                <div className="space-y-2 border-t border-white/[0.08] pt-3">
                   <div className="flex items-center justify-between">
                     <span className="flex items-center gap-1.5 font-semibold text-white">
-                      <MapIcon className="h-3.5 w-3.5 text-purple-400" /> Chọn Bản đồ ({MAPS.length} map)
+                      <MapIcon className="h-3.5 w-3.5 text-zinc-200" /> Chọn Bản đồ ({MAPS.length} map)
                     </span>
                   </div>
                   <div className="grid grid-cols-1 gap-1.5 max-h-56 overflow-y-auto pr-1">
@@ -1819,19 +1974,19 @@ function RoomContent() {
                           onClick={() => handleSelectMap(m.id)}
                           className={`rounded-xl border p-2 text-left transition ${
                             m.id === room.mapId
-                              ? "border-purple-400 bg-purple-600/20 text-white"
-                              : "theme-sub text-gray-300 hover:border-white/20"
+                              ? "border-white/60 bg-white/15 ring-1 ring-white/25 text-white"
+                              : "theme-sub text-zinc-300 hover:border-white/25"
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="truncate text-[11px] font-extrabold text-white">
                               {m.name}
                             </span>
-                            <span className="shrink-0 rounded-md bg-purple-500/20 px-1.5 py-0.5 text-[9px] font-bold text-purple-400">
+                            <span className="liquid-pill shrink-0 rounded-md px-1.5 py-0.5 text-[9px] font-bold text-zinc-100">
                               Gợi ý: {recM.recommendedTr} Tr
                             </span>
                           </div>
-                          <div className="mt-0.5 line-clamp-1 text-[10px] text-gray-400">
+                          <div className="mt-0.5 line-clamp-1 text-[10px] text-zinc-400">
                             {m.description}
                           </div>
                         </button>
@@ -1840,8 +1995,8 @@ function RoomContent() {
                   </div>
                 </div>
 
-                <div className="space-y-2 border-t border-white/[0.07] pt-3">
-                  <div className="font-semibold text-[#9b8ec0]">
+                <div className="space-y-2 border-t border-white/[0.08] pt-3">
+                  <div className="font-semibold text-zinc-400">
                     Gameplay rules
                   </div>
                   {[
@@ -1862,15 +2017,19 @@ function RoomContent() {
                         onClick={() => handleUpdateRules({ [k]: !active })}
                         className="flex w-full items-center justify-between py-1 text-left disabled:opacity-75"
                       >
-                        <span className="text-gray-300">{item.label}</span>
+                        <span className="text-zinc-200">{item.label}</span>
                         <span
                           className={`inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition ${
                             active
-                              ? "bg-[#7c4dff] justify-end"
-                              : "bg-gray-600 justify-start"
+                              ? "bg-white justify-end"
+                              : "bg-zinc-700 justify-start"
                           }`}
                         >
-                          <span className="h-4 w-4 rounded-full bg-white shadow" />
+                          <span
+                            className={`h-4 w-4 rounded-full shadow ${
+                              active ? "bg-black" : "bg-white"
+                            }`}
+                          />
                         </span>
                       </button>
                     );
@@ -1880,13 +2039,13 @@ function RoomContent() {
             </>
           ) : (
             <>
-              {/* DANH SÁCH NGƯỜI CHƠI TRONG TRẬN + HOẠT ẢNH +TIỀN / -TIỀN NHƯ VIDEO! */}
+              {/* DANH SÁCH NGƯỜI CHƠI TRONG TRẬN + HOVER PHÓNG TO SÁNG + HOẠT ẢNH +TIỀN / -TIỀN */}
               <div className="theme-panel rounded-2xl border p-3 space-y-2">
-                <div className="flex items-center justify-between text-[10px] text-[#9b8ec0]">
-                  <span className="font-bold uppercase tracking-wider">
+                <div className="flex items-center justify-between text-[10px] text-zinc-400">
+                  <span className="font-bold uppercase tracking-wider text-white">
                     Tỷ phú trong bàn
                   </span>
-                  <span>Di chuột vào ảnh để soi đất</span>
+                  <span>Di chuột vào avatar để soi đất</span>
                 </div>
 
                 {gameState.players.map((p, idx) => {
@@ -1923,18 +2082,28 @@ function RoomContent() {
                         p.bankrupt
                           ? "opacity-35 line-through cursor-default"
                           : isHovered
-                          ? "scale-[1.01]"
+                          ? "scale-[1.02]"
                           : ""
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <PlayerAvatar
-                          color={p.color}
-                          avatar={p.avatar}
-                          size="sm"
-                          glow={isTurn || isHovered}
-                          speaking={isSpeaking}
-                        />
+                        <div
+                          className={`shrink-0 transition-all duration-200 ${
+                            !p.bankrupt && isHovered
+                              ? "scale-125 brightness-125 drop-shadow-[0_0_10px_rgba(255,255,255,0.65)]"
+                              : !p.bankrupt
+                              ? "hover:scale-110"
+                              : ""
+                          }`}
+                        >
+                          <PlayerAvatar
+                            color={p.color}
+                            avatar={p.avatar}
+                            size="sm"
+                            glow={isTurn || isHovered}
+                            speaking={isSpeaking}
+                          />
+                        </div>
                         <div className="min-w-0">
                           <div className="flex items-center gap-1 text-xs font-bold text-white truncate">
                             <span className="truncate">{p.name}</span>
@@ -1974,13 +2143,13 @@ function RoomContent() {
                               />
                             )}
                           </div>
-                          <div className="truncate text-[10px] text-gray-400">
+                          <div className="truncate text-[10px] text-zinc-400">
                             {currentMap.tiles[p.position]?.name}
                           </div>
                         </div>
                       </div>
 
-                      {/* SỐ TIỀN + HOẠT ẢNH +TIỀN XANH / -TIỀN ĐỎ BAY MƯỢT CHUẨN VIDEO! */}
+                      {/* SỐ TIỀN + HOẠT ẢNH +TIỀN XANH / -TIỀN ĐỎ BAY MƯỢT */}
                       <div className="relative text-right shrink-0 pl-2">
                         {popup && popup.delta > 0 && (
                           <span
@@ -2015,7 +2184,7 @@ function RoomContent() {
                         )}
 
                         {!p.bankrupt && (
-                          <div className="text-[10px] text-gray-400">
+                          <div className="text-[10px] text-zinc-400">
                             TS: {formatVNDShort(netWorth)}
                           </div>
                         )}
@@ -2036,7 +2205,9 @@ function RoomContent() {
                 )}
               </div>
 
-              {/* GIAO DỊCH (TRADES) */}
+              {viewersCardNode}
+
+              {/* GIAO DỊCH (TRADES - HỖ TRỢ CẢ KHI ÂM TIỀN!) */}
               <div className="theme-panel rounded-2xl border p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="flex items-center gap-1.5 text-xs font-bold text-white">
@@ -2045,7 +2216,7 @@ function RoomContent() {
                   {amIAlive && gameState.phase === "playing" && (
                     <button
                       onClick={() => setShowTradeModal(true)}
-                      className="rounded-xl bg-[#7c4dff] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#8d62ff] transition"
+                      className="liquid-btn-primary rounded-xl px-3.5 py-1.5 text-xs font-bold transition"
                     >
                       + Tạo Trade
                     </button>
@@ -2053,7 +2224,7 @@ function RoomContent() {
                 </div>
 
                 {gameState.trades.length === 0 ? (
-                  <p className="text-[11px] text-gray-500">
+                  <p className="text-[11px] text-zinc-500">
                     Chưa có giao dịch nào đang mở.
                   </p>
                 ) : (
@@ -2074,7 +2245,7 @@ function RoomContent() {
                         >
                           <div className="flex items-center justify-between gap-1.5">
                             <div className="flex items-center gap-1.5 font-bold text-white truncate">
-                              <ArrowLeftRight className="h-3 w-3 shrink-0 text-purple-400" />
+                              <ArrowLeftRight className="h-3 w-3 shrink-0 text-zinc-200" />
                               <span className="truncate">
                                 {fromP?.name} ⇄ {toP?.name}
                               </span>
@@ -2082,7 +2253,7 @@ function RoomContent() {
                             <button
                               type="button"
                               onClick={() => setViewingTradeId(tr.id)}
-                              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-purple-500/20 px-2 py-0.5 text-[10px] font-bold text-purple-400 hover:bg-purple-500/35 transition"
+                              className="liquid-pill inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-bold text-white hover:brightness-125 transition"
                             >
                               <Eye className="h-3 w-3" /> Xem
                             </button>
@@ -2097,7 +2268,7 @@ function RoomContent() {
                                 .map((id) => currentMap.tiles[id]?.name)
                                 .join(", ")}`}
                           </div>
-                          <div className="text-amber-400 font-medium">
+                          <div className="text-zinc-200 font-medium">
                             {toP?.name} đưa: {formatVNDShort(tr.requestMoney)}{" "}
                             {(tr.requestJailCards || 0) > 0 &&
                               `+ ${tr.requestJailCards} Vé ra tù `}
@@ -2139,14 +2310,14 @@ function RoomContent() {
                                   declineTradeOffer(gameState, tr.id, myId)
                                 )
                               }
-                              className="w-full rounded-lg bg-white/10 py-1 font-semibold text-gray-300 hover:bg-white/20"
+                              className="w-full rounded-lg bg-white/10 py-1 font-semibold text-zinc-300 hover:bg-white/20"
                             >
                               Thu hồi
                             </button>
                           )}
 
                           {isOtherPeopleTrade && (
-                            <div className="text-[10px] italic text-gray-400">
+                            <div className="text-[10px] italic text-zinc-400">
                               Bấm &ldquo;Xem&rdquo; để soi chi tiết thương vụ này
                             </div>
                           )}
@@ -2157,29 +2328,36 @@ function RoomContent() {
                 )}
               </div>
 
-              {/* TÀI SẢN CỦA BẠN (ĐỒNG BỘ ICON NGÔI NHÀ & ICON KHÁCH SẠN!) */}
+              {/* TÀI SẢN CỦA BẠN (TỰ KÉO-THẢ / SẮP XẾP & BẤM VÀO HIỆN SÁNG ĐÚNG Ô ĐẤT TRÊN BÀN!) */}
               <div className="theme-panel flex-1 rounded-2xl border p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2 text-xs font-bold text-white">
-                  <span className="flex items-center gap-1.5"><Home className="h-3.5 w-3.5 text-purple-400" /> Tài sản của bạn ({myOwnedTiles.length})</span>
+                  <span className="flex items-center gap-1.5">
+                    <Home className="h-3.5 w-3.5 text-white" /> Tài sản của bạn (
+                    {myOwnedTiles.length})
+                  </span>
                   <select
                     value={propertySort}
-                    onChange={(e) => setPropertySort(e.target.value as typeof propertySort)}
+                    onChange={(e) =>
+                      setPropertySort(e.target.value as typeof propertySort)
+                    }
                     className="theme-sub rounded-lg px-1.5 py-1 text-[10px] text-white"
-                    title="Sắp xếp tài sản"
+                    title="Sắp xếp tài sản của bạn"
                   >
+                    <option value="custom">Tự sắp xếp</option>
                     <option value="board">Theo bàn cờ</option>
+                    <option value="group">Theo bộ màu</option>
                     <option value="price">Giá cao</option>
                     <option value="name">Tên A–Z</option>
                   </select>
                 </div>
 
                 {myOwnedTiles.length === 0 ? (
-                  <p className="text-xs text-gray-500">
+                  <p className="text-xs text-zinc-500">
                     Chưa sở hữu bất động sản nào.
                   </p>
                 ) : (
                   <div className="space-y-2 overflow-y-auto pr-1">
-                    {sortedOwnedTiles.map((t) => {
+                    {sortedOwnedTiles.map((t, propIdx) => {
                       const prop = gameState.properties[t.id];
                       const fullSet = ownsFullGroup(
                         currentMap,
@@ -2192,25 +2370,48 @@ function RoomContent() {
                         gameState.properties,
                         t.group
                       );
+                      const isSpotlighted = spotlightTileId === t.id;
                       return (
                         <div
                           key={t.id}
-                          className={`theme-sub rounded-xl border p-2 text-xs space-y-2 transition ${spotlightTileId === t.id ? "ring-2 ring-white/75 brightness-125" : ""}`}
+                          draggable={sortedOwnedTiles.length > 1}
+                          onDragStart={() => setDraggingTileId(t.id)}
+                          onDragOver={(e) => e.preventDefault()}
+                          onDrop={() => dropOwnedTileOnto(t.id)}
+                          onDragEnd={() => setDraggingTileId(null)}
+                          style={
+                            isSpotlighted && t.color
+                              ? {
+                                  borderColor: t.color,
+                                  boxShadow: `0 0 18px ${t.color}65, inset 0 0 12px ${t.color}30`,
+                                }
+                              : undefined
+                          }
+                          className={`theme-sub rounded-xl border p-2 text-xs space-y-2 transition ${
+                            draggingTileId === t.id
+                              ? "opacity-45 scale-[0.98]"
+                              : isSpotlighted
+                              ? "ring-2 ring-white/80 brightness-125"
+                              : ""
+                          }`}
                         >
-                          <div className="flex items-center justify-between gap-2.5">
+                          <div className="flex items-center justify-between gap-2">
                             <button
                               onClick={() => {
                                 setSelectedTile(t);
-                                setSpotlightTileId((current) => current === t.id ? null : t.id);
+                                setSpotlightTileId(t.id);
                               }}
-                              className="flex items-center gap-2.5 font-bold text-white hover:text-purple-400 truncate text-left"
+                              className="flex min-w-0 flex-1 items-center gap-2 font-bold text-white hover:text-zinc-200 truncate text-left"
                             >
+                              {sortedOwnedTiles.length > 1 && (
+                                <GripVertical className="h-3.5 w-3.5 shrink-0 cursor-grab text-zinc-500" />
+                              )}
                               {t.type === "airport" ? (
-                                <span className="flex h-11 w-14 items-center justify-center rounded-lg bg-[#241c40] border border-white/15 shrink-0">
+                                <span className="flex h-11 w-14 items-center justify-center rounded-lg bg-zinc-900/90 border border-white/15 shrink-0">
                                   <Plane className="h-6 w-6 text-sky-300" />
                                 </span>
                               ) : t.type === "utility" ? (
-                                <span className="flex h-11 w-14 items-center justify-center rounded-lg bg-[#241c40] border border-white/15 shrink-0">
+                                <span className="flex h-11 w-14 items-center justify-center rounded-lg bg-zinc-900/90 border border-white/15 shrink-0">
                                   <UtilityVectorIcon
                                     name={t.name}
                                     className="h-6 w-6"
@@ -2230,7 +2431,7 @@ function RoomContent() {
                                   />
                                 )
                               )}
-                              <div className="truncate">
+                              <div className="min-w-0 truncate">
                                 <div className="flex items-center gap-1.5 truncate text-xs font-extrabold">
                                   {t.color && (
                                     <span
@@ -2240,26 +2441,53 @@ function RoomContent() {
                                   )}
                                   <span className="truncate">{t.name}</span>
                                 </div>
-                                <div className="text-[10px] text-amber-400 font-bold">
+                                <div className="text-[10px] text-zinc-300 font-bold">
                                   {formatVNDShort(t.price)}
                                 </div>
                               </div>
                             </button>
 
-                            <span className="inline-flex items-center gap-1 text-[11px] shrink-0 font-black text-emerald-400">
-                              {prop.mortgaged ? (
-                                "Cầm cố"
-                              ) : prop.houses === 5 ? (
-                                <HotelSolidIcon className="h-4 w-4 text-amber-400" />
-                              ) : prop.houses > 0 ? (
-                                <>
-                                  <HouseSolidIcon className="h-3.5 w-3.5" />
-                                  <span>×{prop.houses}</span>
-                                </>
-                              ) : (
-                                ""
+                            <div className="flex shrink-0 items-center gap-1">
+                              <span className="inline-flex items-center gap-1 text-[11px] font-black text-emerald-400">
+                                {prop.mortgaged ? (
+                                  "Cầm cố"
+                                ) : prop.houses === 5 ? (
+                                  <HotelSolidIcon className="h-4 w-4 text-amber-400" />
+                                ) : prop.houses > 0 ? (
+                                  <>
+                                    <HouseSolidIcon className="h-3.5 w-3.5" />
+                                    <span>×{prop.houses}</span>
+                                  </>
+                                ) : (
+                                  ""
+                                )}
+                              </span>
+
+                              {sortedOwnedTiles.length > 1 && (
+                                <div className="flex flex-col gap-0.5">
+                                  <button
+                                    type="button"
+                                    disabled={propIdx === 0}
+                                    onClick={() => moveOwnedTileOrder(t.id, -1)}
+                                    title="Đưa lên trên"
+                                    className="liquid-pill rounded p-0.5 text-zinc-300 hover:text-white disabled:opacity-25"
+                                  >
+                                    <ArrowUp className="h-2.5 w-2.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={
+                                      propIdx === sortedOwnedTiles.length - 1
+                                    }
+                                    onClick={() => moveOwnedTileOrder(t.id, 1)}
+                                    title="Đưa xuống dưới"
+                                    className="liquid-pill rounded p-0.5 text-zinc-300 hover:text-white disabled:opacity-25"
+                                  >
+                                    <ArrowDown className="h-2.5 w-2.5" />
+                                  </button>
+                                </div>
                               )}
-                            </span>
+                            </div>
                           </div>
 
                           {isMyTurn && (
@@ -2280,7 +2508,9 @@ function RoomContent() {
                                     ) : (
                                       <HouseSolidIcon className="h-3 w-3" />
                                     )}
-                                    <span>+ Xây ({formatVNDShort(t.houseCost)})</span>
+                                    <span>
+                                      + Xây ({formatVNDShort(t.houseCost)})
+                                    </span>
                                   </button>
                                 )}
                               {t.type === "property" && prop.houses > 0 && (
@@ -2317,7 +2547,7 @@ function RoomContent() {
                                         toggleMortgage(gameState, t.id)
                                       )
                                     }
-                                    className="rounded-lg bg-slate-700 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-slate-600"
+                                    className="rounded-lg bg-zinc-700 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-zinc-600"
                                   >
                                     {prop.mortgaged ? "Chuộc đất" : "Cầm cố"}
                                   </button>
@@ -2335,70 +2565,170 @@ function RoomContent() {
         </aside>
       </div>
 
-      {/* Cục chat nổi: bấm để mở, giữ phần tiêu đề để kéo đi vị trí khác. */}
+      {/* ==================== CỤC CHAT NỔI KÉO-THẢ + MỞ BẢNG CHAT KÍNH LỎNG ==================== */}
       <div
-        className="fixed z-40 w-[min(320px,calc(100vw-16px))]"
-        style={{ left: chatPosition.x, bottom: chatPosition.y }}
+        className="fixed z-40"
+        style={{ left: chatOrbPos.x, bottom: chatOrbPos.y }}
       >
-        {chatOpen ? (
-          <div className="liquid-glass overflow-hidden rounded-2xl p-3 shadow-2xl">
-            <div onPointerDown={startChatDrag} className="mb-2 flex cursor-grab touch-none items-center justify-between gap-2 border-b border-white/15 pb-2 text-xs font-black text-white active:cursor-grabbing">
-              <span className="flex items-center gap-1.5"><GripHorizontal className="h-4 w-4 text-zinc-300" /> Chat</span>
-              <button type="button" onClick={() => setChatOpen(false)} className="rounded-lg p-1 text-zinc-300 hover:bg-white/15"><X className="h-4 w-4" /></button>
+        <div className="relative">
+          {chatOpen && (
+            <div
+              className={`liquid-glass absolute w-[min(320px,calc(100vw-24px))] overflow-hidden rounded-2xl p-3 shadow-2xl ${
+                typeof window !== "undefined" &&
+                chatOrbPos.x > window.innerWidth - 340
+                  ? "right-0"
+                  : "left-0"
+              } ${
+                typeof window !== "undefined" &&
+                chatOrbPos.y > window.innerHeight - 380
+                  ? "top-16"
+                  : "bottom-16"
+              }`}
+            >
+              <div
+                onPointerDown={handleChatOrbPointerDown}
+                title="Giữ để kéo vị trí Chat"
+                className="mb-2 flex cursor-grab touch-none items-center justify-between gap-2 border-b border-white/15 pb-2 text-xs font-black text-white active:cursor-grabbing"
+              >
+                <span className="flex items-center gap-1.5">
+                  <GripHorizontal className="h-4 w-4 text-zinc-300" />
+                  <span>Trò chuyện ({chatList.length})</span>
+                </span>
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => setChatOpen(false)}
+                  className="rounded-lg p-1 text-zinc-300 hover:bg-white/15 hover:text-white transition"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1 text-xs">
+                {chatList.length === 0 ? (
+                  <p className="py-6 text-center text-zinc-400">
+                    Chưa có tin nhắn nào.
+                  </p>
+                ) : (
+                  chatList.map((msg) => (
+                    <div
+                      key={msg.id}
+                      className="theme-sub rounded-xl border px-2.5 py-1.5 break-words"
+                    >
+                      <span
+                        className="font-bold"
+                        style={{ color: msg.senderColor }}
+                      >
+                        {msg.senderName}:{" "}
+                      </span>
+                      <span className="text-zinc-100">{msg.text}</span>
+                    </div>
+                  ))
+                )}
+                <div ref={chatEndRef} />
+              </div>
+
+              {activeTypers.length > 0 && (
+                <p className="mt-2 truncate text-[10px] font-semibold text-zinc-300">
+                  {activeTypers.map((t) => t.name).join(", ")} đang soạn tin
+                  nhắn...
+                </p>
+              )}
+
+              <form onSubmit={handleSendChat} className="mt-2 flex gap-1.5">
+                <input
+                  value={chatInput}
+                  onChange={(e) => handleChatInputChange(e.target.value)}
+                  onBlur={clearMyTyping}
+                  placeholder="Nhắn tin..."
+                  className="theme-sub min-w-0 flex-1 rounded-xl border px-3 py-2 text-xs text-white focus:border-white/50 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="liquid-btn-primary rounded-xl px-3 transition"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                </button>
+              </form>
             </div>
-            <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1 text-xs">
-              {chatList.length === 0 ? <p className="py-6 text-center text-zinc-400">Chưa có tin nhắn.</p> : chatList.map((msg) => (
-                <div key={msg.id} className="theme-sub rounded-xl px-2.5 py-1.5 break-words">
-                  <span className="font-bold" style={{ color: msg.senderColor }}>{msg.senderName}: </span><span className="text-zinc-100">{msg.text}</span>
-                </div>
-              ))}
-              <div ref={chatEndRef} />
-            </div>
-            {activeTypers.length > 0 && <p className="mt-2 truncate text-[10px] text-zinc-300">{activeTypers.map((t) => t.name).join(", ")} đang soạn...</p>}
-            <form onSubmit={handleSendChat} className="mt-2 flex gap-1.5">
-              <input value={chatInput} onChange={(e) => handleChatInputChange(e.target.value)} onBlur={clearMyTyping} placeholder="Nhắn tin..." className="theme-sub min-w-0 flex-1 rounded-xl px-3 py-2 text-xs text-white outline-none" />
-              <button type="submit" className="liquid-btn-primary rounded-xl px-3"><Send className="h-3.5 w-3.5" /></button>
-            </form>
+          )}
+
+          {/* Cục tròn kéo-thả bằng chuột/tay; bấm nhẹ để mở hoặc đóng Chat */}
+          <div
+            role="button"
+            tabIndex={0}
+            aria-label="Mở khung trò chuyện"
+            onPointerDown={handleChatOrbPointerDown}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                setChatOpen((v) => !v);
+              }
+            }}
+            title="Kéo để di chuyển • Bấm để mở/đóng Chat"
+            className="liquid-glass relative flex h-13 w-13 cursor-grab touch-none items-center justify-center rounded-full text-white shadow-[0_12px_36px_rgba(0,0,0,0.65)] transition-transform duration-150 hover:scale-105 active:scale-95 active:cursor-grabbing select-none"
+          >
+            {chatOpen ? (
+              <X className="h-5 w-5" />
+            ) : (
+              <MessageCircle className="h-5 w-5" />
+            )}
+            {!chatOpen && unreadChatCount > 0 && (
+              <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-white px-1 text-[10px] font-black text-black shadow">
+                {unreadChatCount > 99 ? "99+" : unreadChatCount}
+              </span>
+            )}
+            {activeTypers.length > 0 && (
+              <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-black bg-emerald-400 animate-pulse" />
+            )}
           </div>
-        ) : (
-          <button type="button" onClick={() => setChatOpen(true)} className="liquid-glass flex items-center gap-2 rounded-full px-4 py-3 text-xs font-black text-white shadow-xl transition hover:scale-105">
-            <MessageCircle className="h-4 w-4" /> Chat {chatList.length > 0 && <span className="rounded-full bg-white/20 px-1.5 py-0.5">{chatList.length}</span>}
-          </button>
-        )}
+        </div>
       </div>
 
       {confirmDefeat && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-md">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-md">
           <div className="liquid-glass w-full max-w-sm rounded-3xl p-6 text-center">
             <Skull className="mx-auto mb-3 h-9 w-9 text-rose-300" />
             <h2 className="text-lg font-black text-white">Xác nhận đầu hàng?</h2>
-            <p className="mt-2 text-xs text-zinc-300">Bạn sẽ bị tính là phá sản và không thể quay lại ván này.</p>
+            <p className="mt-2 text-xs text-zinc-300">
+              Bạn sẽ bị tính là phá sản và không thể quay lại ván này.
+            </p>
             <div className="mt-5 grid grid-cols-2 gap-2">
-              <button onClick={() => setConfirmDefeat(false)} className="theme-sub rounded-xl py-2.5 text-xs font-bold text-white">Không</button>
-              <button onClick={handleDeclareDefeat} className="rounded-xl bg-rose-600 py-2.5 text-xs font-black text-white hover:bg-rose-500">Xác nhận</button>
+              <button
+                onClick={() => setConfirmDefeat(false)}
+                className="theme-sub rounded-xl border py-2.5 text-xs font-bold text-white"
+              >
+                Không
+              </button>
+              <button
+                onClick={handleDeclareDefeat}
+                className="rounded-xl bg-rose-600 py-2.5 text-xs font-black text-white hover:bg-rose-500"
+              >
+                Xác nhận
+              </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* ==================== MODAL CÀI ĐẶT ==================== */}
+      {/* ==================== MODAL CÀI ĐẶT KÍNH LỎNG ĐEN TRẮNG ==================== */}
       {showUISettings && (
         <div
           className={`fixed inset-0 z-50 flex items-center justify-center p-4 transition-all duration-200 ${
             isDraggingSettingSlider
               ? "bg-transparent backdrop-blur-none"
-              : "bg-black/75 backdrop-blur-sm"
+              : "bg-black/65 backdrop-blur-md"
           }`}
         >
           <div
-            className={`theme-panel w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl border border-purple-400/35 p-6 shadow-2xl space-y-4 transition-opacity duration-150 ${
+            className={`liquid-glass w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl p-6 shadow-2xl space-y-4 transition-opacity duration-150 ${
               isDraggingSettingSlider ? "opacity-20" : "opacity-100"
             }`}
           >
             {/* Header Cài đặt + Nút "?" Giải thích luật game */}
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div className="flex items-center gap-2 text-base font-extrabold text-white">
-                <SlidersHorizontal className="h-5 w-5 text-purple-400" />
+                <SlidersHorizontal className="h-5 w-5 text-white" />
                 <span>
                   {showGameGuide
                     ? "Giải thích Luật chơi & Cơ chế"
@@ -2414,10 +2744,10 @@ function RoomContent() {
                     setShowGameGuide(!showGameGuide);
                   }}
                   title="Xem chú thích giải thích luật chơi (?)"
-                  className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-black transition ${
+                  className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1 text-xs font-black transition ${
                     showGameGuide
-                      ? "border-amber-400 bg-amber-400 text-[#140e24]"
-                      : "border-purple-400/40 bg-purple-500/20 text-purple-300 hover:bg-purple-500/35"
+                      ? "liquid-btn-primary"
+                      : "liquid-pill text-zinc-200 hover:text-white"
                   }`}
                 >
                   <HelpCircle className="h-3.5 w-3.5" />
@@ -2425,7 +2755,7 @@ function RoomContent() {
                 </button>
                 <button
                   onClick={() => setShowUISettings(false)}
-                  className="rounded-xl p-1.5 text-gray-400 hover:bg-white/10 hover:text-white"
+                  className="rounded-xl p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
                 >
                   <X className="h-5 w-5" />
                 </button>
@@ -2434,9 +2764,9 @@ function RoomContent() {
 
             {showGameGuide ? (
               /* TRANG "?" CHÚ THÍCH GIẢI THÍCH CHI TIẾT GAME */
-              <div className="space-y-2.5 text-xs leading-relaxed text-gray-200">
+              <div className="space-y-2.5 text-xs leading-relaxed text-zinc-200">
                 <div className="theme-sub rounded-2xl border p-3 space-y-1">
-                  <div className="font-extrabold text-amber-400">
+                  <div className="font-extrabold text-white">
                     1. Khởi hành & Vốn gợi ý
                   </div>
                   <p>
@@ -2444,12 +2774,12 @@ function RoomContent() {
                     nhất của bản đồ. Đi qua ô <b>BẮT ĐẦU</b> nhận{" "}
                     <b className="text-emerald-400">+20 Tr</b>; đáp dừng{" "}
                     <b>ĐÚNG ô BẮT ĐẦU</b> nhận{" "}
-                    <b className="text-amber-400">+30 Tr</b>.
+                    <b className="text-white">+30 Tr</b>.
                   </p>
                 </div>
 
                 <div className="theme-sub rounded-2xl border p-3 space-y-1">
-                  <div className="font-extrabold text-emerald-400">
+                  <div className="font-extrabold text-white">
                     2. Sở hữu Đủ Bộ Màu, Xây Nhà & Khách Sạn
                   </div>
                   <p>
@@ -2462,7 +2792,7 @@ function RoomContent() {
                 </div>
 
                 <div className="theme-sub rounded-2xl border p-3 space-y-1">
-                  <div className="font-extrabold text-rose-400">
+                  <div className="font-extrabold text-white">
                     3. Luật Nhà Tù & Hũ Nghỉ Dưỡng
                   </div>
                   <p>
@@ -2480,7 +2810,7 @@ function RoomContent() {
                 </div>
 
                 <div className="theme-sub rounded-2xl border p-3 space-y-1">
-                  <div className="font-extrabold text-purple-400">
+                  <div className="font-extrabold text-white">
                     4. Khí Vận, Cơ Hội & Lãnh Địa TÀI XỈU NGAY 1v1
                   </div>
                   <p>
@@ -2493,22 +2823,20 @@ function RoomContent() {
                 </div>
 
                 <div className="theme-sub rounded-2xl border p-3 space-y-1">
-                  <div className="font-extrabold text-sky-400">
-                    5. Đấu Giá, Giao Dịch & Xử lý Kẹt Lượt
+                  <div className="font-extrabold text-white">
+                    5. Đấu Giá, Giao Dịch (Kể cả Âm Tiền) & Tạm Dừng
                   </div>
                   <p>
-                    • Bỏ qua ô đất trống sẽ mở phiên <b>Đấu Giá</b> cho cả bàn.
-                    Dùng thanh gạt tiền trong mục <b>Tạo Trade</b> để thương
-                    lượng nhà đất. Nếu mạng chập chờn làm Bot hoặc xúc xắc đứng
-                    yên, bấm nút <b>Gỡ kẹt lượt / Cho Bot đi tiếp</b> ngay trong
-                    Cài đặt.
+                    • Khi <b>âm tiền</b>, bạn vẫn có thể mở <b>Trade</b> gán đất
+                    hoặc vé ra tù để xoay vốn! Nút <b>Tạm dừng</b> cần tối thiểu{" "}
+                    <b>≥50% số người chơi</b> đồng thuận bấm bỏ phiếu.
                   </p>
                 </div>
 
                 <button
                   type="button"
                   onClick={() => setShowGameGuide(false)}
-                  className="w-full rounded-xl bg-[#7c4dff] py-2.5 text-xs font-extrabold text-white hover:bg-[#8d62ff] transition"
+                  className="liquid-btn-primary w-full rounded-xl py-2.5 text-xs font-extrabold transition"
                 >
                   Quay lại Cài đặt
                 </button>
@@ -2516,21 +2844,21 @@ function RoomContent() {
             ) : (
               /* TRANG CÀI ĐẶT CHÍNH */
               <>
-                {/* 1. Chọn Chủ đề màu nền (Hoạt động cho TẤT CẢ các màu!) */}
+                {/* 1. Chế độ hiển thị Đen Trắng Kính Lỏng */}
                 <div className="space-y-2">
-                  <div className="text-xs font-bold text-gray-300">
-                    Chủ đề màu giao diện (Giữ nguyên 100% màu các bộ đất):
+                  <div className="text-xs font-bold text-zinc-300">
+                    Chủ đề giao diện (Giữ nguyên 100% màu các bộ đất):
                   </div>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  <div className="grid grid-cols-2 gap-2">
                     {UI_THEMES.map((th) => (
                       <button
                         key={th.id}
                         type="button"
                         onClick={() => handleSelectTheme(th.id)}
-                        className={`flex items-center gap-2 rounded-xl border p-2 text-xs font-bold transition ${
+                        className={`flex items-center gap-2 rounded-xl border p-2.5 text-xs font-bold transition ${
                           uiTheme === th.id
-                            ? "border-purple-400 bg-purple-600/25 text-white ring-1 ring-purple-400"
-                            : "theme-sub text-gray-300 hover:border-white/30"
+                            ? "border-white bg-white/15 text-white ring-1 ring-white/50"
+                            : "theme-sub text-zinc-300 hover:border-white/30"
                         }`}
                       >
                         <span
@@ -2543,21 +2871,87 @@ function RoomContent() {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-3 border-t border-white/10 pt-3">
-                  <div>
-                    <div className="text-xs font-bold text-gray-200">Ảnh nền bàn chơi</div>
-                    <div className="mt-0.5 text-[10px] text-gray-400">Ảnh dưới 1.5 MB, chỉ lưu trên thiết bị này.</div>
+                {/* 2. Ảnh nền bàn chơi (Preset + Tải ảnh + Độ tối nền) */}
+                <div className="space-y-2.5 border-t border-white/10 pt-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-zinc-200">
+                        <ImageIcon className="h-3.5 w-3.5" /> Ảnh nền bàn chơi
+                      </div>
+                      <div className="mt-0.5 text-[10px] text-zinc-400">
+                        Tải ảnh từ máy để lộ hiệu ứng Kính Lỏng xuyên thấu
+                      </div>
+                    </div>
+                    <div className="flex gap-1.5">
+                      {wallpaper && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            applyRoomWallpaper("");
+                            sound.playClick();
+                          }}
+                          className="theme-sub rounded-lg border px-2 py-1.5 text-[10px] font-bold text-white"
+                        >
+                          Bỏ nền
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => wallpaperInputRef.current?.click()}
+                        className="liquid-btn-primary rounded-lg px-2.5 py-1.5 text-[10px] font-black"
+                      >
+                        Tải ảnh
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex gap-1.5">
-                    {wallpaper && <button type="button" onClick={() => { setWallpaper(null); localStorage.removeItem("ctp_wallpaper"); }} className="theme-sub rounded-lg px-2 py-1.5 text-[10px] font-bold text-white">Bỏ nền</button>}
-                    <button type="button" onClick={() => wallpaperInputRef.current?.click()} className="liquid-btn-primary rounded-lg px-2.5 py-1.5 text-[10px] font-black">Chọn ảnh</button>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {WALLPAPER_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => {
+                          applyRoomWallpaper(preset.url);
+                          sound.playClick();
+                        }}
+                        className={`rounded-xl border px-2.5 py-2 text-left text-[11px] font-bold transition ${
+                          wallpaper === preset.url
+                            ? "border-white bg-white/15 text-white ring-1 ring-white/40"
+                            : "theme-sub text-zinc-300 hover:border-white/30"
+                        }`}
+                      >
+                        {preset.name}
+                      </button>
+                    ))}
                   </div>
+
+                  {wallpaper && (
+                    <div className="flex items-center justify-between gap-3 text-xs">
+                      <span className="font-bold text-zinc-200">
+                        Độ tối phủ nền ({bgDim}%)
+                      </span>
+                      <input
+                        type="range"
+                        min={20}
+                        max={88}
+                        value={bgDim}
+                        onPointerDown={() => setIsDraggingSettingSlider(true)}
+                        onTouchStart={() => setIsDraggingSettingSlider(true)}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          setBgDim(v);
+                          localStorage.setItem("ctp_custom_bg_dim", String(v));
+                        }}
+                        className="w-44 cursor-pointer accent-white"
+                      />
+                    </div>
+                  )}
                 </div>
 
-                {/* 2. Xúc xắc 3D */}
-                <div className="space-y-2">
-                  <div className="text-xs font-bold text-gray-300">
-                    Chất liệu cục xúc xắc bo tròn:
+                {/* 3. Xúc xắc 3D điêu khắc */}
+                <div className="space-y-2 border-t border-white/10 pt-3">
+                  <div className="text-xs font-bold text-zinc-300">
+                    Chất liệu cục xúc xắc 3D chân thực:
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <button
@@ -2565,40 +2959,40 @@ function RoomContent() {
                       onClick={() => handleSelectDiceSkin("ivory")}
                       className={`rounded-xl border p-2.5 text-xs font-bold transition ${
                         diceSkin === "ivory"
-                          ? "border-amber-400 bg-amber-500/20 text-white"
-                          : "theme-sub text-gray-300"
+                          ? "border-white bg-white/15 text-white ring-1 ring-white/45"
+                          : "theme-sub text-zinc-300"
                       }`}
                     >
-                      Ngà Đúc Bo Tròn (Chấm Đỏ/Đen)
+                      Ngà Đá Bo Tròn
                     </button>
                     <button
                       type="button"
                       onClick={() => handleSelectDiceSkin("crimson")}
                       className={`rounded-xl border p-2.5 text-xs font-bold transition ${
                         diceSkin === "crimson"
-                          ? "border-rose-400 bg-rose-500/20 text-white"
-                          : "theme-sub text-gray-300"
+                          ? "border-white bg-white/15 text-white ring-1 ring-white/45"
+                          : "theme-sub text-zinc-300"
                       }`}
                     >
-                      Đá Đỏ Lì Bo Tròn (Chấm Trắng)
+                      Hồng Ngọc Mờ (Chấm Trắng)
                     </button>
                     <button
                       type="button"
                       onClick={() => handleSelectDiceSkin("obsidian")}
                       className={`col-span-2 rounded-xl border p-2.5 text-xs font-bold transition ${
                         diceSkin === "obsidian"
-                          ? "border-white bg-white/20 text-white"
-                          : "theme-sub text-gray-300"
+                          ? "border-white bg-white/15 text-white ring-1 ring-white/45"
+                          : "theme-sub text-zinc-300"
                       }`}
                     >
-                      Obsidian khắc chìm (3D chân thực)
+                      Obsidian Khắc Chìm (3D Nguyên Khối)
                     </button>
                   </div>
                 </div>
 
-                {/* 3. Chỉnh kích thước & Vị trí sân chơi (TRONG LÚC KÉO BẢNG SẼ TỰ ĐỘNG TRONG SUỐT!) */}
+                {/* 4. Chỉnh kích thước & Vị trí sân chơi (KÉO BẢNG TRONG SUỐT) */}
                 <div className="space-y-3 border-t border-white/10 pt-3 text-xs">
-                  <div className="flex items-center justify-between text-[11px] text-purple-400 font-semibold">
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-zinc-300">
                     <span>
                       Giữ kéo thanh gạt bên dưới — bảng sẽ tự mờ trong suốt để
                       nhìn trực tiếp sân chơi:
@@ -2619,7 +3013,7 @@ function RoomContent() {
                       onChange={(e) =>
                         setBoardScale(Number(e.target.value) / 100)
                       }
-                      className="w-44 cursor-pointer accent-purple-500"
+                      className="w-44 cursor-pointer accent-white"
                     />
                   </div>
 
@@ -2635,7 +3029,7 @@ function RoomContent() {
                       onPointerDown={() => setIsDraggingSettingSlider(true)}
                       onTouchStart={() => setIsDraggingSettingSlider(true)}
                       onChange={(e) => setBoardOffsetY(Number(e.target.value))}
-                      className="w-44 cursor-pointer accent-purple-500"
+                      className="w-44 cursor-pointer accent-white"
                     />
                   </div>
 
@@ -2648,11 +3042,15 @@ function RoomContent() {
                       onClick={() => setExpandedBoard(!expandedBoard)}
                       className={`inline-flex h-5 w-10 items-center rounded-full p-0.5 transition ${
                         expandedBoard
-                          ? "bg-[#7c4dff] justify-end"
-                          : "bg-gray-600 justify-start"
+                          ? "bg-white justify-end"
+                          : "bg-zinc-700 justify-start"
                       }`}
                     >
-                      <span className="h-4 w-4 rounded-full bg-white shadow" />
+                      <span
+                        className={`h-4 w-4 rounded-full shadow ${
+                          expandedBoard ? "bg-black" : "bg-white"
+                        }`}
+                      />
                     </button>
                   </div>
 
@@ -2667,20 +3065,20 @@ function RoomContent() {
                     <button
                       type="button"
                       onClick={handleResetLayoutToFitPC}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#7c4dff] py-2.5 font-extrabold text-white hover:bg-[#8d62ff] transition"
+                      className="liquid-btn-primary inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 font-extrabold transition"
                     >
                       <Monitor className="h-3.5 w-3.5" /> Về chuẩn khung PC
                     </button>
                   </div>
                 </div>
 
-                {/* 4. NÚT HỖ TRỢ ĐỂ BOT ĐI TIẾP / GỠ KẸT LƯỢT NẾU ĐỨNG YÊN */}
+                {/* 5. NÚT HỖ TRỢ ĐỂ BOT ĐI TIẾP / GỠ KẸT LƯỢT NẾU ĐỨNG YÊN */}
                 {gameState && gameState.phase === "playing" && (
                   <div className="border-t border-white/10 pt-3">
                     <button
                       type="button"
                       onClick={handleForceUnstick}
-                      className="flex w-full items-center justify-center gap-2 rounded-xl border border-amber-400/45 bg-amber-500/15 py-2.5 text-xs font-extrabold text-amber-400 hover:bg-amber-500/25 transition"
+                      className="liquid-pill flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-extrabold text-white hover:brightness-125 transition"
                     >
                       <Wrench className="h-4 w-4" />
                       <span>Hỗ trợ gỡ kẹt lượt / Cho Bot đi tiếp ngay</span>

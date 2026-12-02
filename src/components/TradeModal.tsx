@@ -107,21 +107,28 @@ export default function TradeModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-md">
       <div className="theme-panel w-full max-w-2xl rounded-3xl p-6 space-y-4">
-        <div className="flex items-center justify-between border-b border-white/10 pb-3">
+        <div className="flex items-center justify-between border-b border-white/15 pb-3">
           <div className="flex items-center gap-2.5 text-base font-bold text-white">
             <ArrowLeftRight className="h-5 w-5 text-zinc-200" />
             Thương lượng Giao dịch
           </div>
           <button
             onClick={onClose}
-            className="rounded-xl p-1.5 text-gray-400 hover:bg-white/10 hover:text-white"
+            className="rounded-xl p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
+        {me.money < 0 && (
+          <div className="liquid-pill rounded-2xl px-3.5 py-2 text-xs font-semibold text-amber-300">
+            Đang âm tiền (<b>{formatVNDShort(me.money)}</b>) — bạn vẫn có thể đưa
+            đất hoặc Vé ra tù để đổi tiền mặt gỡ nợ!
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="text-gray-400">Đối tác:</span>
+          <span className="text-zinc-400">Đối tác:</span>
           {others.map((p) => (
             <button
               key={p.id}
@@ -133,8 +140,8 @@ export default function TradeModal({
               }}
               className={`flex items-center gap-2 rounded-2xl border px-3 py-1.5 font-semibold transition ${
                 target.id === p.id
-                  ? "border-purple-400 bg-purple-600/25 text-white"
-                  : "theme-sub border-white/10 bg-[#1e1833] text-gray-300 hover:border-white/25"
+                  ? "border-white bg-white/20 text-white"
+                  : "theme-sub text-zinc-300 hover:border-white/30"
               }`}
             >
               <PlayerAvatar
@@ -144,7 +151,13 @@ export default function TradeModal({
                 glow={target.id === p.id}
               />
               <span>{p.name}</span>
-              <span className="text-amber-300">({formatVNDShort(p.money)})</span>
+              <span
+                className={
+                  p.money < 0 ? "text-rose-400 font-bold" : "text-amber-300"
+                }
+              >
+                ({formatVNDShort(p.money)})
+              </span>
               {(p.jailFreeCards || 0) > 0 && (
                 <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
                   <KeyRound className="h-2.5 w-2.5" />
@@ -157,7 +170,7 @@ export default function TradeModal({
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {/* CỘT TRÁI: BẠN ĐƯA */}
-          <div className="theme-sub rounded-2xl border border-white/10 bg-[#1c1630] p-3.5 space-y-3">
+          <div className="theme-sub rounded-2xl border border-white/10 p-3.5 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-emerald-400">
                 Bạn đưa ({me.name})
@@ -171,8 +184,8 @@ export default function TradeModal({
             {/* THANH GẠT TIỀN ĐƯA RA */}
             <div className="rounded-xl border border-white/10 bg-black/25 p-3 space-y-2">
               <div className="flex items-center justify-between text-xs">
-                <span className="text-gray-400 font-medium">Tiền đưa ra:</span>
-                <span className="rounded-lg bg-emerald-500/20 px-2.5 py-0.5 text-sm font-black text-emerald-300">
+                <span className="text-zinc-400 font-medium">Tiền đưa ra:</span>
+                <span className="rounded-lg bg-white/15 px-2.5 py-0.5 text-sm font-black text-white">
                   {safeOfferTr === 0 ? "0 ₫" : `${safeOfferTr} Tr`}
                 </span>
               </div>
@@ -184,9 +197,9 @@ export default function TradeModal({
                 disabled={maxMyTr <= 0}
                 value={safeOfferTr}
                 onChange={(e) => setOfferTr(Number(e.target.value) || 0)}
-                className="w-full h-2 cursor-pointer accent-emerald-400 rounded-lg"
+                className="w-full h-2 cursor-pointer accent-white rounded-lg"
               />
-              <div className="flex items-center justify-between text-[10px] text-gray-400 font-semibold">
+              <div className="flex items-center justify-between text-[10px] text-zinc-400 font-semibold">
                 <span>0 Tr</span>
                 <span>Tối đa: {maxMyTr} Tr</span>
               </div>
@@ -194,8 +207,8 @@ export default function TradeModal({
 
             {/* VÉ RA TÙ MIỄN PHÍ ĐƯA RA */}
             <div className="flex items-center justify-between rounded-xl border border-white/10 bg-black/25 px-3 py-2 text-xs">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-200">
-                <KeyRound className="h-3.5 w-3.5 text-emerald-400" />
+              <span className="inline-flex items-center gap-1.5 font-semibold text-zinc-200">
+                <KeyRound className="h-3.5 w-3.5 text-white" />
                 Vé ra tù ({maxMyJailCards} vé):
               </span>
               {maxMyJailCards > 0 ? (
@@ -209,7 +222,7 @@ export default function TradeModal({
                   >
                     -
                   </button>
-                  <span className="min-w-[24px] text-center font-black text-emerald-300">
+                  <span className="min-w-[24px] text-center font-black text-white">
                     {safeOfferCards}
                   </span>
                   <button
@@ -219,21 +232,21 @@ export default function TradeModal({
                         Math.min(maxMyJailCards, safeOfferCards + 1)
                       )
                     }
-                    className="h-6 w-6 rounded-lg bg-emerald-600 font-black text-white hover:bg-emerald-500"
+                    className="liquid-btn-primary h-6 w-6 rounded-lg font-black"
                   >
                     +
                   </button>
                 </div>
               ) : (
-                <span className="text-[11px] text-gray-500">Chưa có vé</span>
+                <span className="text-[11px] text-zinc-500">Chưa có vé</span>
               )}
             </div>
 
             <div className="space-y-1.5">
-              <div className="text-[11px] text-gray-400">Chọn tài sản đưa ra:</div>
-              <div className="max-h-44 space-y-1.5 overflow-y-auto pr-1">
+              <div className="text-[11px] text-zinc-400">Chọn tài sản đưa ra:</div>
+              <div className="max-h-44 space-y-1.5 overflow-y-auto">
                 {myTiles.length === 0 ? (
-                  <p className="text-[11px] text-gray-500">Bạn chưa sở hữu đất.</p>
+                  <p className="text-[11px] text-zinc-500">Bạn chưa sở hữu đất.</p>
                 ) : (
                   myTiles.map((t) => {
                     const checked = offerTiles.includes(t.id);
@@ -250,19 +263,19 @@ export default function TradeModal({
                         onClick={() => toggleId(offerTiles, t.id, setOfferTiles)}
                         className={`flex w-full items-center justify-between rounded-xl border p-2 text-xs transition ${
                           lockedByHouse
-                            ? "border-white/5 bg-black/20 text-gray-500 opacity-50 cursor-not-allowed"
+                            ? "border-white/5 bg-black/20 text-zinc-500 opacity-50 cursor-not-allowed"
                             : checked
-                            ? "border-emerald-400 bg-emerald-600/25 text-white"
-                            : "border-white/10 bg-black/20 text-gray-300 hover:border-white/25"
+                            ? "border-white bg-white/20 text-white"
+                            : "border-white/10 bg-black/20 text-zinc-300 hover:border-white/30"
                         }`}
                       >
                         <span className="flex items-center gap-2.5 truncate">
                           {t.type === "airport" ? (
-                            <span className="flex h-9 w-12 items-center justify-center rounded-lg bg-[#241c40] shrink-0">
+                            <span className="flex h-9 w-12 items-center justify-center rounded-lg bg-black/45 shrink-0">
                               <Plane className="h-5 w-5 text-sky-300" />
                             </span>
                           ) : t.type === "utility" ? (
-                            <span className="flex h-9 w-12 items-center justify-center rounded-lg bg-[#241c40] shrink-0">
+                            <span className="flex h-9 w-12 items-center justify-center rounded-lg bg-black/45 shrink-0">
                               <UtilityVectorIcon name={t.name} className="h-5 w-5" />
                             </span>
                           ) : t.image ? (
@@ -303,12 +316,12 @@ export default function TradeModal({
           </div>
 
           {/* CỘT PHẢI: BẠN NHẬN */}
-          <div className="theme-sub rounded-2xl border border-white/10 bg-[#1c1630] p-3.5 space-y-3">
+          <div className="theme-sub rounded-2xl p-3.5 space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-purple-300">
+              <span className="text-xs font-bold text-zinc-200">
                 Bạn nhận ({target.name})
               </span>
-              <span className="text-[11px] text-gray-400">
+              <span className="text-[11px] text-zinc-400">
                 Tổng:{" "}
                 <b className="text-white">{formatVNDShort(reqTotalValue)}</b>
               </span>
@@ -317,8 +330,8 @@ export default function TradeModal({
             {/* THANH GẠT TIỀN MUỐN NHẬN */}
             <div className="rounded-xl border border-white/10 bg-black/25 p-3 space-y-2">
               <div className="flex items-center justify-between text-xs">
-                <span className="text-gray-400 font-medium">Tiền nhận về:</span>
-                <span className="rounded-lg bg-purple-500/20 px-2.5 py-0.5 text-sm font-black text-purple-300">
+                <span className="text-zinc-400 font-medium">Tiền nhận về:</span>
+                <span className="rounded-lg bg-white/15 px-2.5 py-0.5 text-sm font-black text-white">
                   {safeReqTr === 0 ? "0 ₫" : `${safeReqTr} Tr`}
                 </span>
               </div>
@@ -330,9 +343,9 @@ export default function TradeModal({
                 disabled={maxTheirTr <= 0}
                 value={safeReqTr}
                 onChange={(e) => setRequestTr(Number(e.target.value) || 0)}
-                className="w-full h-2 cursor-pointer accent-purple-400 rounded-lg"
+                className="w-full h-2 cursor-pointer accent-white rounded-lg"
               />
-              <div className="flex items-center justify-between text-[10px] text-gray-400 font-semibold">
+              <div className="flex items-center justify-between text-[10px] text-zinc-400 font-semibold">
                 <span>0 Tr</span>
                 <span>Tối đa: {maxTheirTr} Tr</span>
               </div>
@@ -340,8 +353,8 @@ export default function TradeModal({
 
             {/* VÉ RA TÙ MIỄN PHÍ MUỐN NHẬN */}
             <div className="flex items-center justify-between rounded-xl border border-white/10 bg-black/25 px-3 py-2 text-xs">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-purple-200">
-                <KeyRound className="h-3.5 w-3.5 text-purple-400" />
+              <span className="inline-flex items-center gap-1.5 font-semibold text-zinc-200">
+                <KeyRound className="h-3.5 w-3.5 text-white" />
                 Vé ra tù ({maxTheirJailCards} vé):
               </span>
               {maxTheirJailCards > 0 ? (
@@ -355,7 +368,7 @@ export default function TradeModal({
                   >
                     -
                   </button>
-                  <span className="min-w-[24px] text-center font-black text-purple-300">
+                  <span className="min-w-[24px] text-center font-black text-white">
                     {safeReqCards}
                   </span>
                   <button
@@ -365,23 +378,23 @@ export default function TradeModal({
                         Math.min(maxTheirJailCards, safeReqCards + 1)
                       )
                     }
-                    className="h-6 w-6 rounded-lg bg-purple-600 font-black text-white hover:bg-purple-500"
+                    className="liquid-btn-primary h-6 w-6 rounded-lg font-black"
                   >
                     +
                   </button>
                 </div>
               ) : (
-                <span className="text-[11px] text-gray-500">Chưa có vé</span>
+                <span className="text-[11px] text-zinc-500">Chưa có vé</span>
               )}
             </div>
 
             <div className="space-y-1.5">
-              <div className="text-[11px] text-gray-400">
+              <div className="text-[11px] text-zinc-400">
                 Chọn tài sản muốn nhận:
               </div>
-              <div className="max-h-44 space-y-1.5 overflow-y-auto pr-1">
+              <div className="max-h-44 space-y-1.5 overflow-y-auto">
                 {theirTiles.length === 0 ? (
-                  <p className="text-[11px] text-gray-500">
+                  <p className="text-[11px] text-zinc-500">
                     {target.name} chưa sở hữu đất.
                   </p>
                 ) : (
@@ -402,19 +415,19 @@ export default function TradeModal({
                         }
                         className={`flex w-full items-center justify-between rounded-xl border p-2 text-xs transition ${
                           lockedByHouse
-                            ? "border-white/5 bg-black/20 text-gray-500 opacity-50 cursor-not-allowed"
+                            ? "border-white/5 bg-black/20 text-zinc-500 opacity-50 cursor-not-allowed"
                             : checked
-                            ? "border-purple-400 bg-purple-600/25 text-white"
-                            : "border-white/10 bg-black/20 text-gray-300 hover:border-white/25"
+                            ? "border-white bg-white/20 text-white"
+                            : "border-white/10 bg-black/20 text-zinc-300 hover:border-white/30"
                         }`}
                       >
                         <span className="flex items-center gap-2.5 truncate">
                           {t.type === "airport" ? (
-                            <span className="flex h-9 w-12 items-center justify-center rounded-lg bg-[#241c40] shrink-0">
+                            <span className="flex h-9 w-12 items-center justify-center rounded-lg bg-black/45 shrink-0">
                               <Plane className="h-5 w-5 text-sky-300" />
                             </span>
                           ) : t.type === "utility" ? (
-                            <span className="flex h-9 w-12 items-center justify-center rounded-lg bg-[#241c40] shrink-0">
+                            <span className="flex h-9 w-12 items-center justify-center rounded-lg bg-black/45 shrink-0">
                               <UtilityVectorIcon name={t.name} className="h-5 w-5" />
                             </span>
                           ) : t.image ? (
@@ -548,7 +561,7 @@ export function TradeViewModal({
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="theme-sub rounded-2xl border border-emerald-400/25 bg-[#1c1630] p-3.5 space-y-2.5">
+          <div className="theme-sub rounded-2xl border border-emerald-400/25 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <PlayerAvatar
@@ -594,11 +607,11 @@ export function TradeViewModal({
                   >
                     <span className="flex items-center gap-2 truncate">
                       {t.type === "airport" ? (
-                        <span className="flex h-8 w-10 items-center justify-center rounded-md bg-[#241c40] shrink-0">
+                        <span className="flex h-8 w-10 items-center justify-center rounded-md bg-zinc-900 border border-white/15 shrink-0">
                           <Plane className="h-4 w-4 text-sky-300" />
                         </span>
                       ) : t.type === "utility" ? (
-                        <span className="flex h-8 w-10 items-center justify-center rounded-md bg-[#241c40] shrink-0">
+                        <span className="flex h-8 w-10 items-center justify-center rounded-md bg-zinc-900 border border-white/15 shrink-0">
                           <UtilityVectorIcon name={t.name} className="h-4 w-4" />
                         </span>
                       ) : (
@@ -621,7 +634,7 @@ export function TradeViewModal({
             </div>
           </div>
 
-          <div className="theme-sub rounded-2xl border border-purple-400/25 bg-[#1c1630] p-3.5 space-y-2.5">
+          <div className="theme-sub rounded-2xl p-3.5 space-y-2.5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <PlayerAvatar
@@ -634,7 +647,7 @@ export function TradeViewModal({
                   {toPlayer.name} đưa lại
                 </span>
               </div>
-              <span className="text-[11px] font-bold text-purple-300">
+              <span className="text-[11px] font-bold text-zinc-200">
                 Tổng: {formatVNDShort(reqTotal)}
               </span>
             </div>
@@ -647,18 +660,18 @@ export function TradeViewModal({
             </div>
 
             {reqCards > 0 && (
-              <div className="flex items-center justify-between rounded-xl border border-purple-400/35 bg-purple-500/15 px-3 py-2 text-xs font-bold text-purple-200">
+              <div className="liquid-pill flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold text-white">
                 <span className="inline-flex items-center gap-1.5">
-                  <KeyRound className="h-3.5 w-3.5 text-purple-300" />
+                  <KeyRound className="h-3.5 w-3.5 text-zinc-200" />
                   Vé Ra Tù Miễn Phí
                 </span>
-                <span className="text-purple-300">×{reqCards}</span>
+                <span>×{reqCards}</span>
               </div>
             )}
 
-            <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+            <div className="space-y-1.5 max-h-44 overflow-y-auto">
               {reqTiles.length === 0 && reqCards === 0 ? (
-                <p className="text-[11px] text-gray-500">Không kèm nhà đất.</p>
+                <p className="text-[11px] text-zinc-500">Không kèm nhà đất.</p>
               ) : (
                 reqTiles.map((t) => (
                   <div
@@ -667,11 +680,11 @@ export function TradeViewModal({
                   >
                     <span className="flex items-center gap-2 truncate">
                       {t.type === "airport" ? (
-                        <span className="flex h-8 w-10 items-center justify-center rounded-md bg-[#241c40] shrink-0">
+                        <span className="flex h-8 w-10 items-center justify-center rounded-md bg-black/45 shrink-0">
                           <Plane className="h-4 w-4 text-sky-300" />
                         </span>
                       ) : t.type === "utility" ? (
-                        <span className="flex h-8 w-10 items-center justify-center rounded-md bg-[#241c40] shrink-0">
+                        <span className="flex h-8 w-10 items-center justify-center rounded-md bg-black/45 shrink-0">
                           <UtilityVectorIcon name={t.name} className="h-4 w-4" />
                         </span>
                       ) : (
@@ -704,7 +717,7 @@ export function TradeViewModal({
               </span>
               <button
                 onClick={onClose}
-                className="rounded-xl bg-[#7c4dff] px-5 py-2 text-xs font-bold text-white hover:bg-[#8d62ff]"
+                className="liquid-btn-primary rounded-xl px-5 py-2 text-xs font-extrabold"
               >
                 Đóng
               </button>
