@@ -1,6 +1,7 @@
 import { MAPS } from "@/data/maps";
 import { CHANCE_CARDS, TREASURE_CARDS } from "@/data/cards";
 import { formatVNDFull, formatVNDShort } from "@/lib/format";
+import { randInt, randUnit, rollDie6 } from "@/lib/mt19937_64";
 import {
   Card,
   GameMap,
@@ -233,7 +234,12 @@ export function createInitialGameState(
   }));
 
   if (rules.randomizeOrder) {
-    players = [...players].sort(() => Math.random() - 0.5);
+    // Fisher-Yates shuffle bằng bộ sinh mt19937_64 không thiên lệch
+    players = [...players];
+    for (let i = players.length - 1; i > 0; i--) {
+      const j = randInt(0, i);
+      [players[i], players[j]] = [players[j], players[i]];
+    }
   }
 
   return {
@@ -254,10 +260,12 @@ export function createInitialGameState(
     turnDeadline: nextDeadline(),
     paused: false,
     pausedBy: null,
+    pauseVotes: [],
     pausedRemainingMs: null,
     pauseStartedAt: null,
     pausedAccumulatedMs: 0,
     startedAt: Date.now(),
+    finishedAt: null,
     vacationPot: 0,
     chanceIndex: 0,
     treasureIndex: 0,
@@ -282,28 +290,59 @@ export function createInitialGameState(
   };
 }
 
+export function getPauseVoteStats(state: GameState): {
+  eligibleIds: string[];
+  votes: string[];
+  required: number;
+  total: number;
+} {
+  const aliveHumans = state.players
+    .filter((p) => !p.bankrupt && !p.isBot)
+    .map((p) => p.id);
+  const eligibleIds =
+    aliveHumans.length > 0
+      ? aliveHumans
+      : state.players.filter((p) => !p.bankrupt).map((p) => p.id);
+  const total = Math.max(1, eligibleIds.length);
+  // Để tránh 1 người tự dừng khi có 2 người chơi thật mà chưa có đồng thuận thì:
+  // Nếu chỉ có 1 người thật -> cần 1 phiếu (100%). Nếu >= 2 người thật -> cần ít nhất 50% (ceil(total * 0.5), riêng bàn 2 người thật cần 1/2 = 50% hoặc 2? "vote đủ 50% là dừng được" -> ceil(total * 0.5) nhưng nếu total === 2 thì 1/2 = 50%!).
+  // Chuẩn xác 50%: Math.max(1, Math.ceil(total * 0.5)) -> 4 người cần 2 phiếu (50%), 3 người cần 2 phiếu (67%), 2 người cần 1 phiếu (50%), 6 người cần 3 phiếu (50%).
+  const required = Math.max(1, Math.ceil(total * 0.5));
+  const votes = (state.pauseVotes || []).filter((id) =>
+    eligibleIds.includes(id)
+  );
+  return { eligibleIds, votes, required, total };
+}
+
+export function getMatchActiveDurationSec(
+  state: GameState,
+  nowMs = Date.now()
+): number {
+  if (!state.startedAt || state.startedAt <= 0) return 0;
+  const endRef =
+    state.phase === "finished" && state.finishedAt ? state.finishedAt : nowMs;
+  const livePause =
+    state.paused && state.pauseStartedAt
+      ? Math.max(0, endRef - state.pauseStartedAt)
+      : 0;
+  const activeMs = Math.max(
+    0,
+    endRef - state.startedAt - (state.pausedAccumulatedMs || 0) - livePause
+  );
+  return Math.floor(activeMs / 1000);
+}
+
+// Vote đủ >= 50% người chơi trong bàn thì tạm dừng trận đấu; khi đang tạm dừng bấm Tiếp tục sẽ mở lại ngay!
 export function togglePauseGame(
   prev: GameState,
-  actorName: string
+  actorName: string,
+  voterId?: string
 ): GameState {
   if (prev.phase !== "playing") return prev;
   const state = cloneState(prev);
   const now = Date.now();
 
-  if (!state.paused) {
-    state.paused = true;
-    state.pausedBy = actorName || "Người chơi";
-    state.pauseStartedAt = now;
-    state.pausedRemainingMs = state.turnDeadline
-      ? Math.max(5_000, state.turnDeadline - now)
-      : TURN_LIMIT_MS;
-    state.turnDeadline = null;
-    state.logs = addLog(
-      state.logs,
-      `⏸️ ${state.pausedBy} đã tạm dừng trận đấu.`,
-      "special"
-    );
-  } else {
+  if (state.paused) {
     const delta = state.pauseStartedAt
       ? Math.max(0, now - state.pauseStartedAt)
       : 0;
@@ -311,6 +350,7 @@ export function togglePauseGame(
     state.paused = false;
     state.pausedBy = null;
     state.pauseStartedAt = null;
+    state.pauseVotes = [];
     state.turnDeadline = now + (state.pausedRemainingMs || TURN_LIMIT_MS);
     state.pausedRemainingMs = null;
     state.logs = addLog(
@@ -318,7 +358,53 @@ export function togglePauseGame(
       `▶️ ${actorName || "Người chơi"} đã tiếp tục trận đấu!`,
       "good"
     );
+    return state;
   }
+
+  const { eligibleIds, required, total } = getPauseVoteStats(state);
+  const cleanVotes = (state.pauseVotes || []).filter((id) =>
+    eligibleIds.includes(id)
+  );
+
+  if (voterId && eligibleIds.includes(voterId)) {
+    const existingIdx = cleanVotes.indexOf(voterId);
+    if (existingIdx >= 0) {
+      cleanVotes.splice(existingIdx, 1);
+      state.pauseVotes = cleanVotes;
+      state.logs = addLog(
+        state.logs,
+        `đã hủy phiếu tạm dừng (${cleanVotes.length}/${required})`,
+        "info"
+      );
+      return state;
+    }
+    cleanVotes.push(voterId);
+  }
+
+  state.pauseVotes = cleanVotes;
+
+  if (!voterId || cleanVotes.length >= required) {
+    state.paused = true;
+    state.pausedBy = actorName || "Bỏ phiếu 50%";
+    state.pauseStartedAt = now;
+    state.pauseVotes = [];
+    state.pausedRemainingMs = state.turnDeadline
+      ? Math.max(5_000, state.turnDeadline - now)
+      : TURN_LIMIT_MS;
+    state.turnDeadline = null;
+    state.logs = addLog(
+      state.logs,
+      `⏸️ Đủ phiếu tạm dừng (${Math.max(1, cleanVotes.length)}/${total} ≥ 50%) — Trận đấu tạm dừng.`,
+      "special"
+    );
+  } else {
+    state.logs = addLog(
+      state.logs,
+      `🗳️ ${actorName || "Người chơi"} vote tạm dừng trận đấu (${cleanVotes.length}/${required} phiếu cần đạt 50%).`,
+      "special"
+    );
+  }
+
   return state;
 }
 
@@ -832,9 +918,10 @@ export function submitTaiXiuChoice(
   const dealer = state.players.find((p) => p.id === duel.dealerId);
   if (!challenger || !dealer) return prev;
 
-  const d1 = Math.floor(Math.random() * 6) + 1;
-  const d2 = Math.floor(Math.random() * 6) + 1;
-  const d3 = Math.floor(Math.random() * 6) + 1;
+  // Tung 3 xúc xắc Tài Xỉu bằng bộ sinh mt19937_64 64-bit chuẩn xác
+  const d1 = rollDie6();
+  const d2 = rollDie6();
+  const d3 = rollDie6();
   const sum = d1 + d2 + d3;
   const isBao = d1 === d2 && d2 === d3;
   const outcome: TaiXiuChoice = isBao ? "bao" : sum >= 11 ? "tai" : "xiu";
@@ -952,7 +1039,17 @@ export function removePlayerFromMatch(
 
   const alive = state.players.filter((p) => !p.bankrupt);
   if (alive.length <= 1) {
+    const finishNow = Date.now();
+    if (state.paused && state.pauseStartedAt) {
+      state.pausedAccumulatedMs =
+        (state.pausedAccumulatedMs || 0) +
+        Math.max(0, finishNow - state.pauseStartedAt);
+      state.paused = false;
+      state.pauseStartedAt = null;
+    }
+    state.pauseVotes = [];
     state.phase = "finished";
+    state.finishedAt = finishNow;
     state.winnerId = alive[0]?.id || null;
     state.turnDeadline = null;
     if (alive[0]) {
@@ -1219,8 +1316,8 @@ export function shakeBowlForRoll(prev: GameState): GameState {
 
   const state = cloneState(prev);
   state.activeCard = null;
-  const d1 = Math.floor(Math.random() * 6) + 1;
-  const d2 = Math.floor(Math.random() * 6) + 1;
+  const d1 = rollDie6();
+  const d2 = rollDie6();
   state.dice = [d1, d2];
   state.turnPhase = "squeeze";
   state.turnDeadline = nextDeadline();
@@ -1247,8 +1344,8 @@ export function rollDiceAndMove(prev: GameState): GameState {
 
   const state = cloneState(prev);
   state.activeCard = null;
-  const d1 = Math.floor(Math.random() * 6) + 1;
-  const d2 = Math.floor(Math.random() * 6) + 1;
+  const d1 = rollDie6();
+  const d2 = rollDie6();
   return beginMovementWithDice(state, d1, d2);
 }
 
@@ -1872,7 +1969,17 @@ export function declareBankruptcy(prev: GameState): GameState {
 
   const alive = state.players.filter((p) => !p.bankrupt);
   if (alive.length === 1) {
+    const finishNow = Date.now();
+    if (state.paused && state.pauseStartedAt) {
+      state.pausedAccumulatedMs =
+        (state.pausedAccumulatedMs || 0) +
+        Math.max(0, finishNow - state.pauseStartedAt);
+      state.paused = false;
+      state.pauseStartedAt = null;
+    }
+    state.pauseVotes = [];
     state.phase = "finished";
+    state.finishedAt = finishNow;
     state.winnerId = alive[0].id;
     state.turnDeadline = null;
     state.lastEvent = "win";
@@ -2051,7 +2158,7 @@ export function stepBotActions(prev: GameState): GameState {
     }
 
     if (duel.stage === "pick_choice" && challenger?.isBot) {
-      const roll = Math.random();
+      const roll = randUnit();
       const botPick: TaiXiuChoice =
         roll < 0.46 ? "tai" : roll < 0.92 ? "xiu" : "bao";
       return submitTaiXiuChoice(prev, challenger.id, botPick);

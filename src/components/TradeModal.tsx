@@ -105,11 +105,11 @@ export default function TradeModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
-      <div className="theme-panel w-full max-w-2xl rounded-3xl border border-purple-500/30 bg-[#161126] p-6 shadow-2xl space-y-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-md">
+      <div className="theme-panel w-full max-w-2xl rounded-3xl p-6 space-y-4">
         <div className="flex items-center justify-between border-b border-white/10 pb-3">
           <div className="flex items-center gap-2.5 text-base font-bold text-white">
-            <ArrowLeftRight className="h-5 w-5 text-purple-400" />
+            <ArrowLeftRight className="h-5 w-5 text-zinc-200" />
             Thương lượng Giao dịch
           </div>
           <button
@@ -465,7 +465,7 @@ export default function TradeModal({
           <button
             disabled={isEmptyTrade}
             onClick={handleSend}
-            className="rounded-2xl bg-[#7c4dff] px-6 py-2.5 text-xs font-extrabold text-white shadow-lg shadow-purple-600/30 hover:bg-[#8d62ff] disabled:opacity-40"
+            className="liquid-btn-primary rounded-2xl px-6 py-2.5 text-xs font-extrabold disabled:opacity-40"
           >
             Gửi đề nghị giao dịch
           </button>
@@ -522,11 +522,11 @@ export function TradeViewModal({
     reqTiles.reduce((s, t) => s + (t.price || 0), 0);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
-      <div className="theme-panel w-full max-w-xl rounded-3xl border border-purple-400/35 bg-[#161126] p-6 shadow-2xl space-y-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-md">
+      <div className="theme-panel w-full max-w-xl rounded-3xl p-6 space-y-4">
         <div className="flex items-center justify-between border-b border-white/10 pb-3">
           <div className="flex items-center gap-2 text-base font-bold text-white">
-            <Eye className="h-5 w-5 text-purple-400" />
+            <Eye className="h-5 w-5 text-zinc-200" />
             <span>Chi tiết Giao dịch</span>
             {isRecipient && (
               <span className="rounded-full bg-emerald-500/20 border border-emerald-400/40 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">

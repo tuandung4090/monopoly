@@ -223,10 +223,12 @@ export interface GameState {
   turnDeadline: number | null;
   paused?: boolean;
   pausedBy?: string | null;
+  pauseVotes?: string[];
   pausedRemainingMs?: number | null;
   pauseStartedAt?: number | null;
   pausedAccumulatedMs?: number;
   startedAt?: number;
+  finishedAt?: number | null;
   vacationPot: number;
   chanceIndex?: number;
   treasureIndex?: number;

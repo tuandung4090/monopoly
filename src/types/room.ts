@@ -29,6 +29,14 @@ export interface TypingStatus {
   updatedAt: number;
 }
 
+export interface ViewerInfo {
+  id: string;
+  name: string;
+  color: string;
+  avatar?: string | null;
+  updatedAt: number;
+}
+
 export interface RoomData {
   id: string;
   hostId: string;
@@ -36,6 +44,7 @@ export interface RoomData {
   isPrivate?: boolean;
   rules: GameRules;
   lobbyPlayers?: Record<string, LobbyPlayer>;
+  viewers?: Record<string, ViewerInfo>;
   presence?: Record<string, number>;
   typing?: Record<string, TypingStatus> | null;
   bowlDrag?: BowlDragSync | null;

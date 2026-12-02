@@ -1,64 +1,66 @@
 @import "tailwindcss";
 
+/* MẶC ĐỊNH: CHỦ ĐỀ ĐEN – TRẮNG KÍNH LỎNG TRONG SUỐT (MONOCHROME LIQUID GLASS) */
 :root,
-[data-theme="purple"] {
-  --background: #120d1d;
-  --foreground: #f3f0ff;
-  --panel-bg: #181229;
-  --panel-sub: #211938;
-  --board-bg: #151024;
-  --center-bg: #130e22;
-  --border-subtle: rgba(255, 255, 255, 0.08);
-}
-
+[data-theme="bw"],
 [data-theme="dark"] {
-  --background: #06070a;
-  --foreground: #f4f6fb;
-  --panel-bg: #0f1118;
-  --panel-sub: #171a24;
-  --board-bg: #0b0d13;
-  --center-bg: #090b10;
-  --border-subtle: rgba(255, 255, 255, 0.1);
+  --background: #050507;
+  --foreground: #fafafa;
+  --panel-bg: rgba(16, 16, 20, 0.44);
+  --panel-sub: rgba(255, 255, 255, 0.055);
+  --board-bg: rgba(12, 12, 16, 0.46);
+  --center-bg: rgba(8, 8, 12, 0.34);
+  --border-subtle: rgba(255, 255, 255, 0.18);
 }
 
 [data-theme="light"] {
-  --background: #e6ebf5;
-  --foreground: #171426;
-  --panel-bg: #f8faff;
-  --panel-sub: #ebeef8;
-  --board-bg: #dce3f2;
-  --center-bg: #eef2fa;
-  --border-subtle: rgba(30, 25, 60, 0.14);
+  --background: #e9edf4;
+  --foreground: #0f1117;
+  --panel-bg: rgba(255, 255, 255, 0.52);
+  --panel-sub: rgba(15, 17, 23, 0.055);
+  --board-bg: rgba(235, 240, 248, 0.56);
+  --center-bg: rgba(248, 250, 255, 0.46);
+  --border-subtle: rgba(15, 20, 35, 0.18);
+}
+
+[data-theme="purple"] {
+  --background: #0c0814;
+  --foreground: #f5f3ff;
+  --panel-bg: rgba(24, 16, 42, 0.46);
+  --panel-sub: rgba(255, 255, 255, 0.06);
+  --board-bg: rgba(18, 12, 32, 0.48);
+  --center-bg: rgba(14, 9, 26, 0.36);
+  --border-subtle: rgba(216, 180, 254, 0.22);
 }
 
 [data-theme="emerald"] {
-  --background: #041914;
+  --background: #03120e;
   --foreground: #ecfdf5;
-  --panel-bg: #0a2922;
-  --panel-sub: #113b31;
-  --board-bg: #07221c;
-  --center-bg: #061c17;
-  --border-subtle: rgba(110, 231, 183, 0.18);
+  --panel-bg: rgba(8, 34, 27, 0.46);
+  --panel-sub: rgba(255, 255, 255, 0.06);
+  --board-bg: rgba(5, 26, 20, 0.48);
+  --center-bg: rgba(4, 20, 15, 0.36);
+  --border-subtle: rgba(167, 243, 208, 0.2);
 }
 
 [data-theme="midnight"] {
-  --background: #061226;
-  --foreground: #eff6ff;
-  --panel-bg: #0d2040;
-  --panel-sub: #152e59;
-  --board-bg: #0a1a35;
-  --center-bg: #08152b;
-  --border-subtle: rgba(147, 197, 253, 0.18);
+  --background: #040d1a;
+  --foreground: #f0f7ff;
+  --panel-bg: rgba(10, 24, 48, 0.46);
+  --panel-sub: rgba(255, 255, 255, 0.06);
+  --board-bg: rgba(8, 18, 38, 0.48);
+  --center-bg: rgba(6, 14, 30, 0.36);
+  --border-subtle: rgba(186, 230, 253, 0.2);
 }
 
 [data-theme="crimson"] {
-  --background: #1a070d;
+  --background: #120509;
   --foreground: #fff1f2;
-  --panel-bg: #290d16;
-  --panel-sub: #3b1421;
-  --board-bg: #220a12;
-  --center-bg: #1c080f;
-  --border-subtle: rgba(251, 113, 133, 0.18);
+  --panel-bg: rgba(36, 10, 18, 0.46);
+  --panel-sub: rgba(255, 255, 255, 0.06);
+  --board-bg: rgba(28, 8, 14, 0.48);
+  --center-bg: rgba(20, 6, 11, 0.36);
+  --border-subtle: rgba(253, 164, 175, 0.2);
 }
 
 @theme inline {
@@ -74,66 +76,109 @@ body {
   font-family: var(--font-lato), "Lato", system-ui, -apple-system, sans-serif;
 }
 
-/* Áp dụng màu nền chủ đề đồng bộ cho MỌI giao diện (Tím, Tối, Sáng, Ngọc Lục Bảo, Đại Dương, Đỏ Nhung) — GIỮ NGUYÊN 100% màu các ô đất! */
+/* ẨN HOÀN TOÀN THANH CUỘN DỌC/NGANG VƯỚNG MẮT NHƯNG VẪN LƯỚT CHUỘT / CẢM ỨNG MƯỢT 100% */
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+*::-webkit-scrollbar {
+  display: none;
+  width: 0px;
+  height: 0px;
+}
+
+/* HỆ THỐNG KÍNH LỎNG TRONG SUỐT (LIQUID GLASS) ĐỒNG BỘ CHO TOÀN BỘ CHỨC NĂNG GIAO DIỆN */
 .theme-shell {
-  background-color: var(--background) !important;
+  background-color: var(--background);
   color: var(--foreground);
   transition: background-color 0.25s ease, color 0.25s ease;
 }
 
-.theme-panel {
-  background-color: var(--panel-bg) !important;
-  border-color: var(--border-subtle) !important;
-  transition: background-color 0.25s ease, border-color 0.25s ease, opacity 0.18s ease;
+.has-custom-wallpaper .theme-shell {
+  background-color: transparent !important;
 }
 
-.theme-sub {
-  background-color: var(--panel-sub) !important;
-  border-color: var(--border-subtle) !important;
-  transition: background-color 0.25s ease, border-color 0.25s ease;
+.theme-panel,
+.liquid-glass {
+  background: linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.11) 0%,
+      rgba(255, 255, 255, 0.03) 52%,
+      rgba(255, 255, 255, 0.07) 100%
+    ),
+    var(--panel-bg) !important;
+  backdrop-filter: blur(24px) saturate(165%);
+  -webkit-backdrop-filter: blur(24px) saturate(165%);
+  border: 1px solid var(--border-subtle) !important;
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.3),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.05),
+    0 14px 40px rgba(0, 0, 0, 0.52);
+  transition:
+    background-color 0.22s ease,
+    border-color 0.22s ease,
+    opacity 0.18s ease,
+    transform 0.18s ease;
 }
 
-/* Riêng giao diện Sáng: chuyển chữ sáng sang chữ đậm để nổi bật rõ nét */
+.theme-sub,
+.liquid-pill {
+  background: linear-gradient(
+      145deg,
+      rgba(255, 255, 255, 0.09) 0%,
+      rgba(255, 255, 255, 0.02) 100%
+    ),
+    var(--panel-sub) !important;
+  backdrop-filter: blur(18px) saturate(155%);
+  -webkit-backdrop-filter: blur(18px) saturate(155%);
+  border: 1px solid rgba(255, 255, 255, 0.15) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 4px 16px rgba(0, 0, 0, 0.28);
+  transition: all 0.2s ease;
+}
+
+/* Nút hành động chính phong cách Đen – Trắng Kính Bạc sang trọng */
+.liquid-btn-primary {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(226, 228, 235, 0.88) 100%
+  );
+  color: #09090b !important;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow:
+    0 8px 26px rgba(255, 255, 255, 0.16),
+    inset 0 1px 1px #ffffff;
+}
+.liquid-btn-primary:hover:not(:disabled) {
+  background: #ffffff;
+  box-shadow:
+    0 10px 32px rgba(255, 255, 255, 0.26),
+    inset 0 1px 1px #ffffff;
+}
+
+/* Giao diện Sáng Kính Lỏng */
 [data-theme="light"] .theme-shell {
-  color: #18142b;
+  color: #11131a;
 }
-[data-theme="light"] .theme-panel {
-  color: #18142b;
-  box-shadow: 0 6px 24px rgba(20, 20, 50, 0.08);
+[data-theme="light"] .theme-panel,
+[data-theme="light"] .liquid-glass {
+  color: #11131a;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.85),
+    0 10px 30px rgba(15, 23, 42, 0.1);
 }
-[data-theme="light"] .theme-panel .text-white {
-  color: #171329 !important;
+[data-theme="light"] .theme-panel .text-white,
+[data-theme="light"] .liquid-glass .text-white {
+  color: #0f1117 !important;
 }
 [data-theme="light"] .theme-panel .text-gray-200,
 [data-theme="light"] .theme-panel .text-gray-300,
 [data-theme="light"] .theme-panel .text-gray-400,
-[data-theme="light"] .theme-panel .text-\[\#9b8ec0\],
-[data-theme="light"] .theme-panel .text-\[\#c4b8e3\] {
-  color: #4b4669 !important;
-}
-[data-theme="light"] .theme-panel button.bg-\[\#7c4dff\],
-[data-theme="light"] .theme-panel button.bg-emerald-600,
-[data-theme="light"] .theme-panel button.bg-rose-600\/90,
-[data-theme="light"] .theme-panel button.bg-rose-700,
-[data-theme="light"] .theme-panel button.bg-amber-600,
-[data-theme="light"] .theme-panel button.bg-slate-700 {
-  color: #ffffff !important;
-}
-
-/* Thanh cuộn tối giản hiện đại */
-::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: rgba(139, 92, 246, 0.35);
-  border-radius: 9999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(139, 92, 246, 0.65);
+[data-theme="light"] .theme-panel .text-zinc-300,
+[data-theme="light"] .theme-panel .text-zinc-400 {
+  color: #3f4454 !important;
 }
 
 @keyframes float-dice {
@@ -243,7 +288,6 @@ body {
   }
 }
 
-/* Hoạt ảnh +Tiền / -Tiền bay mượt ngay cạnh số tiền người chơi (chuẩn video mẫu) */
 @keyframes money-delta-gain {
   0% {
     opacity: 0;
@@ -282,7 +326,6 @@ body {
   }
 }
 
-/* Hoạt ảnh dòng lịch sử mới trượt mượt từ trên xuống như video */
 @keyframes log-entry-smooth {
   0% {
     opacity: 0;
@@ -294,7 +337,6 @@ body {
   }
 }
 
-/* Hoạt ảnh nháy màu sang trọng khi sở hữu ĐỦ BỘ ĐẤT CÙNG MÀU */
 @keyframes fullset-band-flash {
   0%,
   100% {
@@ -324,7 +366,6 @@ body {
   }
 }
 
-/* Hiệu ứng Lãnh Địa Không Gian Tử Chiến ISO (Valorant Kill Contract style) */
 @keyframes iso-grid-pulse {
   0%,
   100% {

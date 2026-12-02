@@ -19,6 +19,8 @@ import {
   PASS_START_BONUS,
   TURN_LIMIT_MS,
   calculatePlayerNetWorth,
+  getMatchActiveDurationSec,
+  getPauseVoteStats,
   groupHasAnyHouses,
   ownsFullGroup,
 } from "@/engine/gameEngine";
@@ -234,6 +236,7 @@ interface BoardProps {
   remoteDuelBowlDrag?: { x: number; y: number } | null;
   onDragDuelBowl?: (offset: { x: number; y: number } | null) => void;
   hoveredPlayerId?: string | null;
+  spotlightTileId?: number | null;
   onHoverPlayer?: (playerId: string | null) => void;
   selectedTile: Tile | null;
   canControl?: boolean;
@@ -303,6 +306,17 @@ function formatCountdown(msLeft: number): string {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
+function formatSummaryDuration(totalSec: number): string {
+  const safe = Math.max(0, Math.floor(totalSec));
+  const h = Math.floor(safe / 3600);
+  const m = Math.floor((safe % 3600) / 60);
+  const s = safe % 60;
+  if (h > 0) {
+    return `${h} giờ ${String(m).padStart(2, "0")} phút ${String(s).padStart(2, "0")} giây`;
+  }
+  return `${m} phút ${String(s).padStart(2, "0")} giây`;
+}
+
 export default function Board({
   map,
   gameState,
@@ -320,6 +334,7 @@ export default function Board({
   remoteDuelBowlDrag = null,
   onDragDuelBowl,
   hoveredPlayerId = null,
+  spotlightTileId = null,
   onHoverPlayer,
   selectedTile,
   preGameOverlay,
@@ -932,16 +947,25 @@ export default function Board({
             ownsFullGroup(map, gameState.properties, owner.id, tile.group)
         );
 
-        // Chế độ soi sáng: khi di chuột vào người chơi HOẶC khi vừa đủ bộ màu (chỉ sáng đúng các ô trong bộ màu đó!)
+        // Chế độ soi sáng: khi di chuột vào người chơi, khi bấm vào đất ở mục Tài sản của bạn, HOẶC khi vừa đủ bộ màu!
         const isCelebratingThisTile = Boolean(
           celebratingSet && celebratingSet.tileIds.includes(tile.id)
         );
         const isHoverMatch = Boolean(
           hoveredPlayerId && owner && owner.id === hoveredPlayerId
         );
-        const isSpotlightMatch = isCelebratingThisTile || isHoverMatch;
+        const isDirectTileSpotlight =
+          spotlightTileId !== null &&
+          spotlightTileId !== undefined &&
+          spotlightTileId === tile.id;
+        const isSpotlightMatch =
+          isCelebratingThisTile || isHoverMatch || isDirectTileSpotlight;
         const isDimmedBySpotlight = celebratingSet
           ? !isCelebratingThisTile
+          : isDirectTileSpotlight
+          ? false
+          : spotlightTileId !== null && spotlightTileId !== undefined
+          ? true
           : Boolean(hoveredPlayerId && (!owner || owner.id !== hoveredPlayerId));
 
         const playersHere =
@@ -1039,48 +1063,62 @@ export default function Board({
 
               {visitingHere.length > 0 && (
                 <div className="pointer-events-none absolute top-4 right-1 z-40 flex flex-col items-center gap-0.5">
-                  {visitingHere.map((p) => (
-                    <div
-                      key={p.id}
-                      onMouseEnter={() => onHoverPlayer?.(p.id)}
-                      onMouseLeave={() => onHoverPlayer?.(null)}
-                      className={`pointer-events-auto ${
-                        hoppingPlayerId === p.id ? "animate-token-hop" : ""
-                      }`}
-                    >
-                      <PlayerAvatar
-                        color={p.color}
-                        avatar={p.avatar}
-                        size="xs"
-                        boardToken
-                        glow={currentPlayer?.id === p.id}
-                      />
-                    </div>
-                  ))}
+                  {visitingHere.map((p) => {
+                    const isHoveredToken = hoveredPlayerId === p.id;
+                    return (
+                      <div
+                        key={p.id}
+                        onMouseEnter={() => onHoverPlayer?.(p.id)}
+                        onMouseLeave={() => onHoverPlayer?.(null)}
+                        className={`pointer-events-auto transition-transform duration-200 ${
+                          hoppingPlayerId === p.id ? "animate-token-hop" : ""
+                        } ${
+                          isHoveredToken
+                            ? "scale-[1.48] z-50 brightness-125"
+                            : ""
+                        }`}
+                      >
+                        <PlayerAvatar
+                          color={p.color}
+                          avatar={p.avatar}
+                          size="xs"
+                          boardToken
+                          glow={currentPlayer?.id === p.id || isHoveredToken}
+                        />
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 
               {jailedHere.length > 0 && (
                 <div className="pointer-events-none absolute bottom-4 left-0.5 z-40 flex w-[70%] flex-wrap items-center justify-center gap-0.5 p-0.5">
-                  {jailedHere.map((p) => (
-                    <div
-                      key={p.id}
-                      onMouseEnter={() => onHoverPlayer?.(p.id)}
-                      onMouseLeave={() => onHoverPlayer?.(null)}
-                      className="pointer-events-auto relative"
-                    >
-                      <PlayerAvatar
-                        color={p.color}
-                        avatar={p.avatar}
-                        size="xs"
-                        boardToken
-                        glow={currentPlayer?.id === p.id}
-                      />
-                      <span className="absolute -bottom-1 -right-1 rounded bg-rose-600 px-0.5 text-[7px] font-black text-white">
-                        {p.prisonTurns}/3
-                      </span>
-                    </div>
-                  ))}
+                  {jailedHere.map((p) => {
+                    const isHoveredToken = hoveredPlayerId === p.id;
+                    return (
+                      <div
+                        key={p.id}
+                        onMouseEnter={() => onHoverPlayer?.(p.id)}
+                        onMouseLeave={() => onHoverPlayer?.(null)}
+                        className={`pointer-events-auto relative transition-transform duration-200 ${
+                          isHoveredToken
+                            ? "scale-[1.48] z-50 brightness-125"
+                            : ""
+                        }`}
+                      >
+                        <PlayerAvatar
+                          color={p.color}
+                          avatar={p.avatar}
+                          size="xs"
+                          boardToken
+                          glow={currentPlayer?.id === p.id || isHoveredToken}
+                        />
+                        <span className="absolute -bottom-1 -right-1 rounded bg-rose-600 px-0.5 text-[7px] font-black text-white">
+                          {p.prisonTurns}/3
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </button>
@@ -1127,7 +1165,7 @@ export default function Board({
         const spotlightColor =
           isCelebratingThisTile && celebratingSet
             ? celebratingSet.groupColor
-            : owner?.color || "#ffffff";
+            : owner?.color || tile.color || "#ffffff";
 
         return (
           <button
@@ -1399,19 +1437,24 @@ export default function Board({
               </div>
             )}
 
-            {/* 3. QUÂN CỜ TRÊN BÀN CỜ (LUÔN SÁNG RỰC & TỰ TỎA VÒNG HÀO QUANG MÀU RIÊNG TRONG MỌI TÌNH HUỐNG!) */}
+            {/* 3. QUÂN CỜ TRÊN BÀN CỜ (LUÔN SÁNG RỰC, TỰ TỎA VÒNG HÀO QUANG MÀU RIÊNG & PHÓNG TO SÁNG HƠN KHI DI CHUỘT VÀO AVATAR!) */}
             {playersHere.length > 0 && (
               <div className="pointer-events-none absolute inset-0 z-40 flex flex-wrap items-center justify-center gap-0.5 p-0.5">
                 {playersHere.map((p) => {
                   const isTurnHere = currentPlayer?.id === p.id;
                   const isHopping = hoppingPlayerId === p.id;
+                  const isHoveredToken = hoveredPlayerId === p.id;
                   return (
                     <div
                       key={p.id}
                       onMouseEnter={() => onHoverPlayer?.(p.id)}
                       onMouseLeave={() => onHoverPlayer?.(null)}
-                      className={`pointer-events-auto ${
+                      className={`pointer-events-auto transition-transform duration-200 ${
                         isHopping ? "animate-token-hop" : ""
+                      } ${
+                        isHoveredToken
+                          ? "scale-[1.48] z-50 brightness-125"
+                          : ""
                       }`}
                     >
                       <PlayerAvatar
@@ -1419,7 +1462,7 @@ export default function Board({
                         avatar={p.avatar}
                         size="sm"
                         boardToken
-                        glow={isTurnHere || !gameState}
+                        glow={isTurnHere || isHoveredToken || !gameState}
                       />
                     </div>
                   );
@@ -1439,12 +1482,12 @@ export default function Board({
         }}
         className="relative flex flex-col items-center justify-center overflow-hidden rounded-xl px-3 py-2.5 text-center"
       >
-        {/* 1. Phiên ĐẤU GIÁ */}
+        {/* 1. Phiên ĐẤU GIÁ (Kính Lỏng Trong Suốt) */}
         {gameState?.turnPhase === "auction" &&
         gameState.auction &&
         auctionTile ? (
-          <div className="relative z-20 w-full max-w-md overflow-hidden rounded-3xl border border-amber-400/45 bg-[#1b1433] text-white shadow-2xl">
-            <div className="relative flex h-36 w-full items-center justify-center bg-[#231a42]">
+          <div className="liquid-glass relative z-20 w-full max-w-md overflow-hidden rounded-3xl text-white">
+            <div className="relative flex h-36 w-full items-center justify-center bg-black/35">
               {auctionTile.type === "airport" ? (
                 <Plane className="h-16 w-16 text-sky-300 drop-shadow-[0_4px_20px_rgba(56,189,248,0.65)]" />
               ) : auctionTile.type === "utility" ? (
@@ -1540,9 +1583,9 @@ export default function Board({
             </div>
           </div>
         ) : gameState?.activeCard && gameState.turnPhase !== "moving" ? (
-          /* 2. Thẻ CƠ HỘI / RƯƠNG KHÍ VẬN */
-          <div className="relative z-20 w-full max-w-sm overflow-hidden rounded-3xl border border-amber-400/50 bg-[#1d1536] text-white shadow-[0_0_50px_rgba(251,191,36,0.28)]">
-            <div className="relative flex h-44 w-full items-center justify-center bg-[#251a44]">
+          /* 2. Thẻ CƠ HỘI / RƯƠNG KHÍ VẬN (Kính Lỏng Trong Suốt) */
+          <div className="liquid-glass relative z-20 w-full max-w-sm overflow-hidden rounded-3xl text-white">
+            <div className="relative flex h-44 w-full items-center justify-center bg-black/35">
               {gameState.activeCard.deck === "treasure" ? (
                 <GoldenChestIcon className="h-24 w-24 drop-shadow-[0_6px_20px_rgba(251,191,36,0.6)]" />
               ) : gameState.activeCard.image ? (
@@ -1594,8 +1637,8 @@ export default function Board({
             </div>
           </div>
         ) : selectedTile ? (
-          /* 3. SỔ ĐỎ CHI TIẾT VIỆT HÓA CHUẨN MẪU SAN FRANCISCO (CÓ ICON NHÀ & ICON KHÁCH SẠN!) */
-          <div className="relative z-20 w-full max-w-[330px] overflow-hidden rounded-3xl border border-white/15 bg-[#1b142d] text-white shadow-[0_24px_65px_rgba(0,0,0,0.85)]">
+          /* 3. SỔ ĐỎ CHI TIẾT VIỆT HÓA (Kính Lỏng Trong Suốt) */
+          <div className="liquid-glass relative z-20 w-full max-w-[330px] overflow-hidden rounded-3xl text-white">
             {selectedTile.color && (
               <div
                 className="h-3 w-full"
@@ -1988,69 +2031,163 @@ export default function Board({
 
               <button
                 onClick={() => onSelectTile(null)}
-                className="w-full rounded-xl bg-[#7c4dff] py-2 text-xs font-bold text-white hover:bg-[#8d62ff] transition"
+                className="liquid-btn-primary w-full rounded-xl py-2 text-xs font-extrabold transition"
               >
                 Đóng thẻ
               </button>
             </div>
           </div>
         ) : winner && gameState ? (
-          /* 4. Màn hình Chiến thắng */
-          <div className="relative z-20 space-y-4">
-            <div className="mx-auto flex justify-center">
+          /* 4. BẢNG TỔNG KẾT TRẬN ĐẤU (KÍNH LỎNG TRONG SUỐT: AI HẠNG NHẤT, TỔNG TÀI SẢN TOÀN BÀN & TỔNG THỜI GIAN CHƠI KHÔNG TÍNH LÚC TẠM DỪNG!) */
+          <div className="liquid-glass relative z-20 w-full max-w-md rounded-3xl p-5 text-white space-y-3.5">
+            <div className="flex items-center justify-center gap-3">
               <PlayerAvatar
                 color={winner.color}
                 avatar={winner.avatar}
-                size="xl"
+                size="lg"
                 glow
               />
+              <div className="text-left">
+                <div className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 border border-amber-300/40 px-2.5 py-0.5 text-[10px] font-black uppercase text-amber-300">
+                  <Trophy className="h-3 w-3" /> Quán Quân Hạng Nhất
+                </div>
+                <h2 className="text-xl sm:text-2xl font-black text-white">
+                  {winner.name}
+                </h2>
+                <div className="text-xs text-zinc-300">
+                  Tổng tài sản:{" "}
+                  <b className="text-emerald-300">
+                    {formatVNDFull(
+                      calculatePlayerNetWorth(map, gameState, winner.id)
+                    )}
+                  </b>
+                </div>
+              </div>
             </div>
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-amber-400/20 border border-amber-300/50">
-              <Trophy className="h-8 w-8 text-amber-300 drop-shadow-[0_0_12px_rgba(251,191,36,0.8)]" />
-            </div>
-            <h2 className="text-3xl font-black text-amber-300">
-              {winner.name} CHIẾN THẮNG!
-            </h2>
-            <p className="text-sm text-gray-300">
-              Tổng tài sản:{" "}
-              <b className="text-emerald-300">
-                {formatVNDFull(
-                  calculatePlayerNetWorth(map, gameState, winner.id)
-                )}
+
+            <div className="liquid-pill flex items-center justify-between rounded-2xl px-3.5 py-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 text-zinc-300 font-semibold">
+                <Clock className="h-3.5 w-3.5 text-white" />
+                Tổng thời gian thực ván đấu:
+              </span>
+              <b className="font-mono text-white">
+                {formatSummaryDuration(getMatchActiveDurationSec(gameState))}
               </b>
-            </p>
+            </div>
+
+            <div className="space-y-1.5 text-left">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                Bảng xếp hạng tổng kết tài sản
+              </div>
+              <div className="max-h-40 space-y-1.5 overflow-y-auto">
+                {[...gameState.players]
+                  .map((pl) => ({
+                    player: pl,
+                    worth: pl.bankrupt
+                      ? -1
+                      : calculatePlayerNetWorth(map, gameState, pl.id),
+                  }))
+                  .sort((a, b) => b.worth - a.worth)
+                  .map((entry, rankIdx) => (
+                    <div
+                      key={entry.player.id}
+                      className="liquid-pill flex items-center justify-between rounded-xl px-3 py-1.5 text-xs"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`w-5 text-center font-black ${
+                            rankIdx === 0
+                              ? "text-amber-300"
+                              : rankIdx === 1
+                              ? "text-zinc-200"
+                              : "text-zinc-400"
+                          }`}
+                        >
+                          #{rankIdx + 1}
+                        </span>
+                        <PlayerAvatar
+                          color={entry.player.color}
+                          avatar={entry.player.avatar}
+                          size="xs"
+                          glow={rankIdx === 0}
+                        />
+                        <span className="truncate font-bold text-white">
+                          {entry.player.name}
+                        </span>
+                      </div>
+                      <span
+                        className={`font-extrabold shrink-0 ${
+                          entry.player.bankrupt
+                            ? "text-rose-400"
+                            : "text-emerald-300"
+                        }`}
+                      >
+                        {entry.player.bankrupt
+                          ? "Phá sản (0 ₫)"
+                          : formatVNDFull(entry.worth)}
+                      </span>
+                    </div>
+                  ))}
+              </div>
+            </div>
+
             {isHost && onResetToLobby && (
               <button
                 onClick={onResetToLobby}
-                className="inline-flex items-center gap-2 rounded-2xl bg-[#7c4dff] px-6 py-3 text-sm font-bold text-white shadow-lg shadow-purple-600/40 hover:bg-[#8d62ff] transition"
+                className="liquid-btn-primary inline-flex w-full items-center justify-center gap-2 rounded-2xl px-6 py-2.5 text-sm font-black transition"
               >
                 <RotateCcw className="h-4 w-4" /> Chơi ván mới
               </button>
             )}
           </div>
         ) : currentPlayer && gameState ? (
-          /* 5. TRUNG TÂM TRẬN ĐẤU */
+          /* 5. TRUNG TÂM TRẬN ĐẤU (KÍNH LỎNG TRONG SUỐT) */
           <div className="relative z-20 flex h-full w-full max-w-lg flex-col items-center justify-center space-y-2">
+            {/* Thanh thông báo đang Vote dừng trò chơi (cần đủ 50%) */}
+            {(gameState.pauseVotes?.length || 0) > 0 && !gameState.paused && (
+              <div className="liquid-pill flex flex-wrap items-center justify-center gap-2 rounded-full px-3.5 py-1 text-[11px] text-white">
+                <span>
+                  🗳️ Vote dừng trận:{" "}
+                  <b>
+                    {getPauseVoteStats(gameState).votes.length}/
+                    {getPauseVoteStats(gameState).required}
+                  </b>{" "}
+                  (đủ 50% sẽ dừng)
+                </span>
+                {myPlayer && !myPlayer.bankrupt && onTogglePause && (
+                  <button
+                    type="button"
+                    onClick={onTogglePause}
+                    className="liquid-btn-primary rounded-full px-2.5 py-0.5 text-[10px] font-black"
+                  >
+                    {gameState.pauseVotes?.includes(myId)
+                      ? "Hủy vote"
+                      : "Đồng ý dừng"}
+                  </button>
+                )}
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-950/60 px-3 py-0.5 text-[11px] font-bold text-emerald-300">
-                <Palmtree className="h-3.5 w-3.5 text-emerald-300" />
+              <span className="liquid-pill inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-[11px] font-bold text-white">
+                <Palmtree className="h-3.5 w-3.5 text-zinc-200" />
                 Hũ Nghỉ dưỡng: {formatVNDFull(gameState.vacationPot)}
               </span>
               {gameState.doublesCount > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-200">
-                  <Dices className="h-3 w-3 text-amber-300" />
-                  Đôi liên tiếp: {gameState.doublesCount}/3
+                <span className="liquid-pill inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold text-white">
+                  <Dices className="h-3 w-3 text-zinc-200" />
+                  Đôi: {gameState.doublesCount}/3
                 </span>
               )}
               {msRemaining !== null && !currentPlayer.isBot && (
                 <span
-                  className={`inline-flex items-center gap-1 rounded-full border border-white/10 bg-black/35 px-2.5 py-0.5 text-[11px] font-mono font-bold ${
+                  className={`liquid-pill inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-mono font-bold ${
                     msRemaining < 30_000
                       ? "text-rose-400 animate-pulse"
-                      : "text-purple-200"
+                      : "text-white"
                   }`}
                 >
-                  <Clock className="h-3 w-3 text-purple-400" />
+                  <Clock className="h-3 w-3 text-zinc-300" />
                   {formatCountdown(msRemaining)}
                 </span>
               )}
@@ -2082,19 +2219,19 @@ export default function Board({
             />
 
             {msRemaining !== null && !currentPlayer.isBot && (
-              <div className="h-1 w-44 overflow-hidden rounded-full bg-white/10">
+              <div className="h-1 w-44 overflow-hidden rounded-full bg-white/15">
                 <div
                   style={{ width: `${timerProgress}%` }}
                   className={`h-full transition-all duration-500 ${
-                    msRemaining < 30_000 ? "bg-rose-500" : "bg-purple-500"
+                    msRemaining < 30_000 ? "bg-rose-400" : "bg-white"
                   }`}
                 />
               </div>
             )}
 
-            {/* CÁC NÚT HÀNH ĐỘNG (Gọn mượt như video mẫu!) */}
+            {/* CÁC NÚT HÀNH ĐỘNG (Kính Lỏng Đen Trắng sang trọng) */}
             {gameState.turnPhase === "moving" || !canControl ? (
-              <div className="flex items-center justify-center gap-2 py-1 text-sm font-bold">
+              <div className="flex items-center justify-center gap-2 py-1 text-sm font-bold text-white">
                 <PlayerAvatar
                   color={currentPlayer.color}
                   avatar={currentPlayer.avatar}
@@ -2109,7 +2246,7 @@ export default function Board({
                   <button
                     disabled={bowlStage !== "open"}
                     onClick={handleRollClick}
-                    className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#dc2626] via-[#ef4444] to-[#b91c1c] px-6 py-2.5 text-sm font-extrabold text-white shadow-[0_8px_25px_rgba(220,38,38,0.45)] hover:brightness-110 disabled:opacity-45 active:scale-95 transition"
+                    className="liquid-btn-primary flex items-center gap-2 rounded-xl px-6 py-2.5 text-sm font-black disabled:opacity-45 active:scale-95 transition"
                   >
                     <Dices className="h-4 w-4" />
                     {bowlStage !== "open"
@@ -2121,7 +2258,7 @@ export default function Board({
                 )}
 
                 {gameState.turnPhase === "roll" && currentPlayer.inPrison && (
-                  <div className="flex flex-col items-center space-y-2 rounded-2xl border border-amber-400/30 bg-[#1f1636] px-4 py-2.5">
+                  <div className="liquid-glass flex flex-col items-center space-y-2 rounded-2xl px-4 py-2.5">
                     <div className="flex items-center gap-1.5 text-xs font-bold text-amber-200">
                       <Lock className="h-3.5 w-3.5 text-amber-300" />
                       <span>
@@ -2135,7 +2272,7 @@ export default function Board({
                             sound.playClick();
                             onUseJailCard?.();
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black text-[#120d1d] shadow hover:bg-emerald-400 transition"
+                          className="liquid-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black transition"
                         >
                           <KeyRound className="h-3.5 w-3.5" /> Dùng Vé Ra Tù (
                           {currentPlayer.jailFreeCards})
@@ -2156,7 +2293,7 @@ export default function Board({
                           sound.playClick();
                           onWaitJail?.();
                         }}
-                        className="rounded-xl bg-white/10 px-3.5 py-2 text-xs font-bold text-gray-200 hover:bg-white/20 transition"
+                        className="liquid-pill rounded-xl px-3.5 py-2 text-xs font-bold text-white hover:bg-white/15 transition"
                       >
                         {currentPlayer.prisonTurns >= 2
                           ? "Đủ 3 lượt → Bắt buộc nộp 5 Tr"
@@ -2173,7 +2310,7 @@ export default function Board({
                         sound.playClick();
                         onSkip?.();
                       }}
-                      className="flex items-center gap-1.5 rounded-xl bg-[#6941e2] px-5 py-2 text-xs sm:text-sm font-extrabold text-white shadow-lg hover:bg-[#7c55f0] active:scale-95 transition"
+                      className="liquid-pill flex items-center gap-1.5 rounded-xl px-5 py-2 text-xs sm:text-sm font-extrabold text-white hover:bg-white/15 active:scale-95 transition"
                     >
                       {gameState.rules.auction ? (
                         <>
@@ -2190,7 +2327,7 @@ export default function Board({
                       disabled={
                         currentPlayer.money < (standingTile.price || 0)
                       }
-                      className="flex items-center gap-1.5 rounded-xl bg-[#7c4dff] px-5 py-2 text-xs sm:text-sm font-extrabold text-white shadow-[0_8px_25px_rgba(124,77,255,0.5)] hover:bg-[#8d62ff] disabled:opacity-35 active:scale-95 transition"
+                      className="liquid-btn-primary flex items-center gap-1.5 rounded-xl px-5 py-2 text-xs sm:text-sm font-black disabled:opacity-35 active:scale-95 transition"
                     >
                       <HouseSolidIcon className="h-4 w-4" /> Mua{" "}
                       {formatVNDShort(standingTile.price || 0)}
@@ -2201,9 +2338,9 @@ export default function Board({
                 {gameState.turnPhase === "end" && (
                   <div>
                     {currentPlayer.money < 0 ? (
-                      <p className="rounded-xl bg-rose-950/70 px-3.5 py-2 text-xs font-bold text-rose-300">
+                      <p className="liquid-glass rounded-xl px-3.5 py-2 text-xs font-bold text-rose-300">
                         Đang âm {formatVNDFull(currentPlayer.money)}! Hãy bán
-                        nhà/cầm cố hoặc bấm &ldquo;Tôi là thằng thất bại&rdquo;.
+                        nhà/đất/cầm cố hoặc bấm &ldquo;Tôi là thằng thất bại&rdquo;.
                       </p>
                     ) : (
                       <button
@@ -2211,7 +2348,7 @@ export default function Board({
                           sound.playClick();
                           onEndTurn?.();
                         }}
-                        className="flex items-center gap-1.5 rounded-xl bg-[#7c4dff] px-6 py-2 text-sm font-extrabold text-white shadow-[0_8px_25px_rgba(124,77,255,0.45)] hover:bg-[#8d62ff] active:scale-95 transition"
+                        className="liquid-btn-primary flex items-center gap-1.5 rounded-xl px-6 py-2 text-sm font-black active:scale-95 transition"
                       >
                         <Check className="h-4 w-4" />
                         {gameState.rolledDouble && !currentPlayer.inPrison
@@ -2358,32 +2495,26 @@ export default function Board({
         />
       )}
 
-      {/* LỚP PHỦ TẠM DỪNG TRẬN ĐẤU */}
+      {/* LỚP PHỦ TẠM DỪNG TRẬN ĐẤU (KÍNH LỎNG TRONG SUỐT — ĐỒNG HỒ VÁN ĐẤU ĐÓNG BĂNG KHÔNG TÍNH GIỜ!) */}
       {gameState?.paused && gameState.phase === "playing" && (
-        <div className="absolute inset-0 z-40 flex items-center justify-center rounded-2xl bg-black/75 p-4 backdrop-blur-md">
-          <div className="theme-panel w-full max-w-sm rounded-3xl border border-amber-400/45 bg-[#161029]/95 p-6 text-center shadow-2xl space-y-4">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-amber-400/40 bg-amber-500/15">
-              <Pause className="h-7 w-7 text-amber-300" />
+        <div className="absolute inset-0 z-40 flex items-center justify-center rounded-2xl bg-black/55 p-4 backdrop-blur-md">
+          <div className="liquid-glass w-full max-w-sm rounded-3xl p-6 text-center space-y-4">
+            <div className="liquid-pill mx-auto flex h-14 w-14 items-center justify-center rounded-2xl">
+              <Pause className="h-7 w-7 text-white" />
             </div>
             <div className="space-y-1">
-              <h3 className="text-xl font-black uppercase tracking-wide text-amber-300">
+              <h3 className="text-xl font-black uppercase tracking-wide text-white">
                 Trận đấu đang tạm dừng
               </h3>
-              <p className="text-xs text-gray-300">
-                {gameState.pausedBy ? (
-                  <>
-                    Tạm dừng bởi <b className="text-white">{gameState.pausedBy}</b>
-                    . Đồng hồ lượt chơi &amp; Bot đã được đóng băng.
-                  </>
-                ) : (
-                  "Đồng hồ lượt chơi & Bot đã được đóng băng."
-                )}
+              <p className="text-xs text-zinc-300">
+                Đạt đủ ≥50% phiếu đồng thuận. Thời gian chơi của ván đang được
+                tạm ngưng không tính giờ.
               </p>
             </div>
             {onTogglePause && (
               <button
                 onClick={onTogglePause}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 py-3 text-sm font-extrabold text-white shadow-lg shadow-emerald-600/35 hover:bg-emerald-500 transition"
+                className="liquid-btn-primary inline-flex w-full items-center justify-center gap-2 rounded-2xl px-5 py-3 text-sm font-black transition"
               >
                 <Play className="h-4 w-4 fill-current" />
                 Tiếp tục trận đấu
@@ -2393,10 +2524,10 @@ export default function Board({
         </div>
       )}
 
-      {/* LỚP PHỦ CHỌN NHÂN VẬT & AVATAR TRƯỚC KHI VÀO BÀN */}
+      {/* LỚP PHỦ CHỌN NHÂN VẬT & AVATAR TRƯỚC KHI VÀO BÀN (KÍNH LỎNG) */}
       {preGameOverlay && (
-        <div className="absolute inset-0 z-40 flex items-center justify-center rounded-2xl bg-[#110c1d]/80 p-4 backdrop-blur-md">
-          {preGameOverlay}
+        <div className="absolute inset-0 z-40 flex items-center justify-center rounded-2xl bg-black/55 p-4 backdrop-blur-md">
+          <div className="liquid-glass rounded-3xl p-6">{preGameOverlay}</div>
         </div>
       )}
     </div>

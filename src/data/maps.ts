@@ -621,7 +621,7 @@ const DEATH_VALLEY_TILES: Tile[] = enrichTiles([
   prop(1, "Ottawa", "red", "#dc2626", 7, 5),
   { id: 2, name: "Khí Vận", type: "treasure", icon: "🧰" },
   prop(3, "Quebec", "red", "#dc2626", 8, 5),
-  { id: 4, name: "Thuế Nặng", type: "tax", taxAmount: 25 * M, icon: "💀" },
+  { id: 4, name: "Thuế TNCN", type: "tax", taxPercent: 10, taxAmount: 25 * M, icon: "💸" },
   { id: 5, name: "SB Toronto", type: "airport", price: 20 * M, icon: "✈️" },
   prop(6, "Montreal", "red", "#dc2626", 10, 10),
   { id: 7, name: "Cơ Hội", type: "chance", icon: "❓" },
@@ -764,10 +764,10 @@ const ASIA_48_TILES: Tile[] = buildSquareMap(
     util("Viễn thông Viettel", "📡", 18),
     p("Tokyo", "red", "#dc2626", 37, 20),
     air("SB Haneda"),
-    chance(),
     p("Singapore", "cyan", "#06b6d4", 39, 22),
     p("Doha", "cyan", "#06b6d4", 41, 22),
     p("Abu Dhabi", "amber", "#d97706", 43, 25),
+    tax("Thuế Xa Xỉ", 20, "💎"),
     p("Dubai", "amber", "#d97706", 46, 25),
   ]
 );
@@ -887,16 +887,16 @@ const VIETNAM_56_TILES: Tile[] = buildSquareMap(
     p("Mỹ Tho", "green", "#22c55e", 38, 20),
     p("Bến Tre", "green", "#22c55e", 39, 20),
     p("Đà Lạt", "green", "#22c55e", 40, 20),
-    chest(),
     p("Cà Mau", "rose", "#f43f5e", 42, 22),
     p("Côn Đảo", "rose", "#f43f5e", 45, 22),
     p("Phú Quốc", "rose", "#f43f5e", 48, 22),
     p("Đà Nẵng", "blue", "#2563eb", 50, 25),
+    tax("Thuế Xa Xỉ", 22, "💎"),
     p("TP. HCM", "blue", "#2563eb", 54, 25),
   ]
 );
 
-// MAP MỚI 5: SIÊU ĐÔ THỊ TOÀN CẦU — 60 Ô QUỐC KỲ 44 QUỐC GIA THẾ GIỚI! (14 nhóm màu Nóng - Lạnh đan xen tách biệt 100%)
+// MAP MỚI 5: SIÊU ĐÔ THỊ TOÀN CẦU — 60 Ô QUỐC KỲ 44 QUỐC GIA THẾ GIỚI! (14 nhóm màu Nóng - Lạnh đan xen tách biệt 100% + Đủ Thuế TNCN & Thuế Xa Xỉ)
 const WORLD_EMPIRE_60_TILES: Tile[] = buildSquareMap(
   [
     flagProp("Ai Cập", "eg", "brown", "#8b4513", 6, 5),
@@ -911,7 +911,7 @@ const WORLD_EMPIRE_60_TILES: Tile[] = buildSquareMap(
     flagProp("Indonesia", "id", "pink", "#ec4899", 13, 8),
     util("Điện lực", "⚡", 18),
     flagProp("Philippines", "ph", "pink", "#ec4899", 14, 8),
-    chance(),
+    tax("Thuế TNCN", 20, "💸", 10),
     flagProp("Ấn Độ", "in", "teal", "#10b981", 15, 10),
   ],
   [
@@ -921,7 +921,7 @@ const WORLD_EMPIRE_60_TILES: Tile[] = buildSquareMap(
     flagProp("Bồ Đào Nha", "pt", "orange", "#f97316", 18, 11),
     flagProp("Tây Ban Nha", "es", "orange", "#f97316", 19, 11),
     flagProp("Ý", "it", "orange", "#f97316", 20, 11),
-    chest(),
+    chance(),
     flagProp("Áo", "at", "indigo", "#6366f1", 21, 12),
     flagProp("Séc", "cz", "indigo", "#6366f1", 22, 12),
     flagProp("Hungary", "hu", "indigo", "#6366f1", 23, 12),
@@ -950,7 +950,6 @@ const WORLD_EMPIRE_60_TILES: Tile[] = buildSquareMap(
     flagProp("Mexico", "mx", "amber", "#d97706", 37, 20),
     flagProp("Brazil", "br", "amber", "#d97706", 38, 20),
     flagProp("Argentina", "ar", "amber", "#d97706", 39, 20),
-    chest(),
     flagProp("New Zealand", "nz", "green", "#22c55e", 40, 21),
     flagProp("Úc", "au", "green", "#22c55e", 42, 21),
     flagProp("Canada", "ca", "green", "#22c55e", 44, 21),
@@ -960,6 +959,7 @@ const WORLD_EMPIRE_60_TILES: Tile[] = buildSquareMap(
     flagProp("Hàn Quốc", "kr", "rose", "#f43f5e", 50, 22),
     air("SB JFK", 25),
     flagProp("Nhật Bản", "jp", "blue", "#2563eb", 53, 28),
+    tax("Thuế Xa Xỉ", 25, "💎"),
     flagProp("Việt Nam", "vn", "blue", "#2563eb", 56, 28),
   ]
 );

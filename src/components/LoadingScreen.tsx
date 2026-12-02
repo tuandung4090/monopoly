@@ -7,7 +7,7 @@ const TIPS = [
   "Luyện tập chiến thuật cùng Bot AI trước khi thi đấu với bạn bè",
   "Gom đủ bộ màu giúp nhân đôi tiền thuê đất trống và mở khóa xây nhà",
   "Bật Micro góc trên trái để thương lượng giao dịch đất trực tiếp",
-  "Đừng tiêu hết sạch tiền mặt — luôn giữ dự phòng khi đi ngang khu nhà đỏ & xanh dương",
+  "Kéo thả cục Chat nổi đến bất kỳ góc nào trên màn hình để dễ quan sát",
   "Khi người khác bỏ qua ô đất ngon, hãy tận dụng phiên Đấu giá để mua rẻ",
 ];
 
@@ -31,16 +31,15 @@ export default function LoadingScreen({
   }, []);
 
   return (
-    <main className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#120d1d] px-4 text-center select-none">
-      {/* Xúc xắc viền tím nghiêng xoay nhẹ chuẩn giao diện mẫu */}
+    <main className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#050507] px-4 text-center select-none">
       <div className="mb-7 animate-[spin_5s_ease-in-out_infinite]">
-        <div className="-rotate-12 grid h-16 w-16 grid-cols-2 gap-2.5 rounded-2xl border-[3px] border-[#6b5b95] bg-[#191229]/80 p-3 shadow-[0_0_35px_rgba(139,92,246,0.28)]">
-          <span className="h-2.5 w-2.5 rounded-full bg-[#6b5b95] place-self-center" />
-          <span className="h-2.5 w-2.5 rounded-full bg-[#6b5b95] place-self-center" />
-          <span className="h-2.5 w-2.5 rounded-full bg-[#6b5b95] place-self-center" />
-          <span className="h-2.5 w-2.5 rounded-full bg-[#6b5b95] place-self-center" />
-          <span className="h-2.5 w-2.5 rounded-full bg-[#6b5b95] place-self-center" />
-          <span className="h-2.5 w-2.5 rounded-full bg-[#6b5b95] place-self-center" />
+        <div className="liquid-glass -rotate-12 grid h-16 w-16 grid-cols-2 gap-2.5 rounded-2xl p-3">
+          <span className="h-2.5 w-2.5 rounded-full bg-white/85 place-self-center" />
+          <span className="h-2.5 w-2.5 rounded-full bg-white/85 place-self-center" />
+          <span className="h-2.5 w-2.5 rounded-full bg-white/85 place-self-center" />
+          <span className="h-2.5 w-2.5 rounded-full bg-white/85 place-self-center" />
+          <span className="h-2.5 w-2.5 rounded-full bg-white/85 place-self-center" />
+          <span className="h-2.5 w-2.5 rounded-full bg-white/85 place-self-center" />
         </div>
       </div>
 
@@ -48,10 +47,10 @@ export default function LoadingScreen({
         {message}
       </h2>
 
-      <div className="mt-4 flex items-center justify-center gap-2 text-xs sm:text-sm text-[#8a7fa8]">
-        <Lightbulb className="h-4 w-4 shrink-0 text-purple-400/80" />
+      <div className="liquid-pill mt-4 inline-flex items-center justify-center gap-2 rounded-full px-4 py-1.5 text-xs sm:text-sm text-zinc-300">
+        <Lightbulb className="h-4 w-4 shrink-0 text-white/85" />
         <span>
-          <b className="text-[#a599c4]">Tip</b> <span className="mx-1">|</span>{" "}
+          <b className="text-white">Mẹo</b> <span className="mx-1">|</span>{" "}
           {TIPS[tipIndex]}
         </span>
       </div>

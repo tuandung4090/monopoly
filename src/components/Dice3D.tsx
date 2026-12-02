@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { Hand, Sparkles } from "lucide-react";
+import { rollDie6 } from "@/lib/mt19937_64";
 
 export function BowlLiftIcon({
   className = "h-4 w-4",
@@ -45,9 +46,10 @@ const FACE_ROTATIONS: Record<number, [number, number]> = {
   4: [0, 90],
 };
 
-export type DiceSkin = "ivory" | "crimson";
+export type DiceSkin = "ivory" | "crimson" | "obsidian";
 
-function RoundedSculptedFace({
+// MẶT XÚC XẮC 3D CHÂN THỰC (CHẤT LIỆU XƯƠNG NGÀ / HỒNG NGỌC / ĐÁ ĐEN + LỖ NÚT KHOÉT LÕM CHỎM CẦU THẬT)
+function RealisticSculptedFace({
   faceValue,
   transform,
   shade = "top",
@@ -62,44 +64,73 @@ function RoundedSculptedFace({
 }) {
   const dots = DOTS_MAP[faceValue] || [4];
   const isRedPip = faceValue === 1 || faceValue === 4;
-  const cornerRadius = Math.max(9, Math.round(sizePx * 0.21));
+  const cornerRadius = Math.max(9, Math.round(sizePx * 0.2));
 
+  // Đa lớp ánh sáng studio + phản quang cạnh vát (bevel) tạo độ nặng khối thật, loại bỏ cảm giác nhựa phẳng
   const ivorySurface =
     shade === "top"
-      ? "linear-gradient(145deg, #fcfaf4 0%, #f1ece0 100%)"
+      ? "radial-gradient(circle at 24% 20%, rgba(255,255,255,0.96) 0%, rgba(251,248,240,0.45) 40%, transparent 72%), linear-gradient(145deg, #fdfcf8 0%, #f1ece0 52%, #e0d7c3 100%)"
       : shade === "front"
-      ? "linear-gradient(160deg, #eee9db 0%, #ded6c3 100%)"
+      ? "radial-gradient(circle at 28% 22%, rgba(255,255,255,0.72) 0%, transparent 58%), linear-gradient(160deg, #f2ede1 0%, #ded5c1 58%, #c9beaa 100%)"
       : shade === "side"
-      ? "linear-gradient(160deg, #dcd4c0 0%, #cabfa9 100%)"
-      : "linear-gradient(160deg, #c2b8a2 0%, #b1a58d 100%)";
+      ? "linear-gradient(165deg, #e2dac7 0%, #cbc0aa 58%, #b3a68d 100%)"
+      : "linear-gradient(165deg, #c6bba4 0%, #ac9f86 100%)";
 
   const crimsonSurface =
     shade === "top"
-      ? "linear-gradient(145deg, #cf1b2a 0%, #ae101e 100%)"
+      ? "radial-gradient(circle at 24% 20%, rgba(255,190,190,0.42) 0%, transparent 55%), linear-gradient(145deg, #d81d2c 0%, #a50f1c 56%, #780711 100%)"
       : shade === "front"
-      ? "linear-gradient(160deg, #ab101d 0%, #8d0914 100%)"
+      ? "radial-gradient(circle at 28% 22%, rgba(255,160,160,0.25) 0%, transparent 50%), linear-gradient(160deg, #b81220 0%, #890914 60%, #61040c 100%)"
       : shade === "side"
-      ? "linear-gradient(160deg, #8a0914 0%, #6d050d 100%)"
-      : "linear-gradient(160deg, #63040b 0%, #4b0208 100%)";
+      ? "linear-gradient(165deg, #910a15 0%, #68050d 62%, #470208 100%)"
+      : "linear-gradient(165deg, #5c040a 0%, #380105 100%)";
+
+  const obsidianSurface =
+    shade === "top"
+      ? "radial-gradient(circle at 24% 18%, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.05) 38%, transparent 66%), linear-gradient(145deg, #2d2f36 0%, #17181d 55%, #0b0c0f 100%)"
+      : shade === "front"
+      ? "radial-gradient(circle at 26% 22%, rgba(255,255,255,0.16) 0%, transparent 52%), linear-gradient(160deg, #22242a 0%, #121317 60%, #08090b 100%)"
+      : shade === "side"
+      ? "linear-gradient(165deg, #181a1f 0%, #0d0e12 62%, #050507 100%)"
+      : "linear-gradient(165deg, #0e0f13 0%, #040406 100%)";
+
+  const surfaceImage =
+    skin === "crimson"
+      ? crimsonSurface
+      : skin === "obsidian"
+      ? obsidianSurface
+      : ivorySurface;
+
+  const faceBoxShadow =
+    skin === "crimson"
+      ? "inset 1.5px 1.5px 2.5px rgba(255,205,205,0.42), inset -2px -2.5px 5px rgba(28,0,4,0.68), inset 0 0 0 0.8px rgba(255,150,150,0.25)"
+      : skin === "obsidian"
+      ? "inset 1.5px 1.5px 2.5px rgba(255,255,255,0.34), inset -2px -2.5px 5px rgba(0,0,0,0.88), inset 0 0 0 0.8px rgba(255,255,255,0.16)"
+      : "inset 1.8px 1.8px 2.5px rgba(255,255,255,0.96), inset -2px -3px 6px rgba(92,80,60,0.42), inset 0 0 0 0.8px rgba(255,255,255,0.72)";
 
   const pipPx =
     faceValue === 1
-      ? Math.max(11, Math.round(sizePx * 0.245))
-      : Math.max(8, Math.round(sizePx * 0.18));
+      ? Math.max(11, Math.round(sizePx * 0.255))
+      : Math.max(8, Math.round(sizePx * 0.185));
 
-  const padPx = Math.max(6, Math.round(sizePx * 0.155));
+  const padPx = Math.max(6, Math.round(sizePx * 0.15));
 
+  // Lỗ khoét chỏm cầu thật: vùng tối ở góc trên trái (30% 26%), ánh phản xạ đáy hố ở góc dưới phải (68% 72%)!
   const pipFill =
     skin === "crimson"
-      ? "radial-gradient(circle at 40% 38%, #fcfaf5 0%, #e4ded0 100%)"
+      ? "radial-gradient(circle at 68% 72%, #ffffff 0%, #e5e0d4 52%, #9e9687 100%)"
+      : skin === "obsidian"
+      ? isRedPip
+        ? "radial-gradient(circle at 68% 72%, #ff4d5a 0%, #dc2626 52%, #69070e 100%)"
+        : "radial-gradient(circle at 68% 72%, #ffffff 0%, #e4e4e7 55%, #8b8b95 100%)"
       : isRedPip
-      ? "radial-gradient(circle at 38% 35%, #d91f2d 0%, #9b0b15 100%)"
-      : "radial-gradient(circle at 38% 35%, #272432 0%, #100e16 100%)";
+      ? "radial-gradient(circle at 68% 72%, #f43f4e 0%, #c81422 50%, #5c040b 100%)"
+      : "radial-gradient(circle at 68% 72%, #3f3f48 0%, #19191f 52%, #050507 100%)";
 
   const pipShadow =
-    skin === "crimson"
-      ? "inset 0 1.5px 2px rgba(45,0,5,0.55), 0 0.5px 0 rgba(255,255,255,0.22)"
-      : "inset 0 2px 2.5px rgba(0,0,0,0.62), 0 1px 0 rgba(255,255,255,0.75)";
+    skin === "crimson" || skin === "obsidian"
+      ? "inset 1.5px 2.2px 3px rgba(0,0,0,0.82), 0 1px 0.6px rgba(255,255,255,0.32)"
+      : "inset 1.6px 2.4px 3.2px rgba(0,0,0,0.78), 0 1.2px 0.6px rgba(255,255,255,0.92)";
 
   return (
     <div
@@ -108,13 +139,10 @@ function RoundedSculptedFace({
         height: `${sizePx}px`,
         transform,
         backfaceVisibility: "hidden",
-        backgroundImage: skin === "crimson" ? crimsonSurface : ivorySurface,
+        backgroundImage: surfaceImage,
         borderRadius: `${cornerRadius}px`,
         padding: `${padPx}px`,
-        boxShadow:
-          skin === "crimson"
-            ? "inset 0 1.5px 3px rgba(255,150,150,0.18), inset 0 -2px 4px rgba(45,0,5,0.35)"
-            : "inset 0 1.5px 3px rgba(255,255,255,0.65), inset 0 -2px 4px rgba(130,118,95,0.28)",
+        boxShadow: faceBoxShadow,
       }}
       className="absolute inset-0 grid grid-cols-3 grid-rows-3 select-none"
     >
@@ -158,8 +186,8 @@ export function SingleDie3D({
   viewMode = "isometric",
   skin = "ivory",
 }: SingleDie3DProps) {
-  const half = sizePx / 2 - 0.5;
-  const innerCornerRadius = Math.max(10, Math.round(sizePx * 0.23));
+  const half = sizePx / 2 - 0.4;
+  const innerCornerRadius = Math.max(10, Math.round(sizePx * 0.22));
   const [baseRx, baseRy] = FACE_ROTATIONS[value] || [0, 0];
 
   const dir = variant === "left" ? 1 : variant === "right" ? -1 : 1;
@@ -177,18 +205,18 @@ export function SingleDie3D({
     viewMode === "dish"
       ? rolling
         ? variant === "left"
-          ? "rotateX(-34deg) rotateY(32deg) rotateZ(-18deg)"
-          : "rotateX(30deg) rotateY(-34deg) rotateZ(22deg)"
+          ? "rotateX(-36deg) rotateY(34deg) rotateZ(-18deg)"
+          : "rotateX(32deg) rotateY(-36deg) rotateZ(22deg)"
         : variant === "left"
-        ? `rotateX(14deg) rotateY(-12deg) rotateZ(${settledTiltZ}deg)`
+        ? `rotateX(19deg) rotateY(-17deg) rotateZ(${settledTiltZ}deg)`
         : variant === "right"
-        ? `rotateX(-12deg) rotateY(14deg) rotateZ(${settledTiltZ}deg)`
-        : `rotateX(11deg) rotateY(10deg) rotateZ(${settledTiltZ}deg)`
+        ? `rotateX(-17deg) rotateY(19deg) rotateZ(${settledTiltZ}deg)`
+        : `rotateX(16deg) rotateY(15deg) rotateZ(${settledTiltZ}deg)`
       : variant === "left"
-      ? "rotateX(-24deg) rotateY(28deg) rotateZ(-6deg)"
+      ? "rotateX(-25deg) rotateY(30deg) rotateZ(-6deg)"
       : variant === "right"
-      ? "rotateX(-22deg) rotateY(-30deg) rotateZ(7deg)"
-      : "rotateX(-25deg) rotateY(22deg) rotateZ(-4deg)";
+      ? "rotateX(-23deg) rotateY(-32deg) rotateZ(7deg)"
+      : "rotateX(-26deg) rotateY(24deg) rotateZ(-4deg)";
 
   const orbitClass = rolling
     ? variant === "right"
@@ -198,27 +226,32 @@ export function SingleDie3D({
 
   const coreBg =
     skin === "crimson"
-      ? "radial-gradient(circle at 38% 35%, #a8101d 0%, #820812 65%, #66040c 100%)"
-      : "radial-gradient(circle at 38% 35%, #ebe5d6 0%, #dbd3c0 65%, #c8beaa 100%)";
+      ? "radial-gradient(circle at 32% 28%, #b91422 0%, #7d0812 62%, #4a0207 100%)"
+      : skin === "obsidian"
+      ? "radial-gradient(circle at 32% 28%, #2a2c33 0%, #121318 62%, #050507 100%)"
+      : "radial-gradient(circle at 32% 28%, #f6f2e8 0%, #dcd3bf 62%, #b8ac94 100%)";
 
-  const sliceRatios = [-0.84, -0.64, -0.4, -0.15, 0.15, 0.4, 0.64, 0.84];
+  const sliceRatios = [
+    -0.88, -0.72, -0.54, -0.35, -0.16, 0, 0.16, 0.35, 0.54, 0.72, 0.88,
+  ];
 
   return (
     <div
       style={{
         width: `${sizePx}px`,
         height: `${sizePx}px`,
-        perspective: "820px",
+        perspective: "760px",
       }}
       className={`relative select-none ${orbitClass}`}
     >
+      {/* Bóng đổ tiếp xúc AO chân thực dưới chân viên xúc xắc */}
       <div
-        className={`pointer-events-none absolute -bottom-3 left-1/2 h-4 w-[84%] -translate-x-1/2 rounded-full blur-md transition-all duration-300 ${
+        className={`pointer-events-none absolute -bottom-2.5 left-1/2 h-4 w-[88%] -translate-x-1/2 rounded-full blur-[5px] transition-all duration-300 ${
           rolling
-            ? "scale-75 bg-black/50"
+            ? "scale-75 bg-black/45"
             : isDouble
-            ? "bg-amber-400/55 scale-110"
-            : "bg-black/80"
+            ? "bg-white/45 scale-110"
+            : "bg-black/90"
         }`}
       />
 
@@ -244,7 +277,7 @@ export function SingleDie3D({
           }}
         >
           {sliceRatios.map((ratio, idx) => {
-            const shrink = Math.abs(ratio) > 0.7 ? 1.5 : 0.6;
+            const shrink = Math.abs(ratio) > 0.75 ? 1.4 : 0.45;
             return (
               <div
                 key={`z-${idx}`}
@@ -262,7 +295,7 @@ export function SingleDie3D({
             );
           })}
           {sliceRatios.map((ratio, idx) => {
-            const shrink = Math.abs(ratio) > 0.7 ? 1.5 : 0.6;
+            const shrink = Math.abs(ratio) > 0.75 ? 1.4 : 0.45;
             return (
               <div
                 key={`y-${idx}`}
@@ -280,7 +313,7 @@ export function SingleDie3D({
             );
           })}
           {sliceRatios.map((ratio, idx) => {
-            const shrink = Math.abs(ratio) > 0.7 ? 1.5 : 0.6;
+            const shrink = Math.abs(ratio) > 0.75 ? 1.4 : 0.45;
             return (
               <div
                 key={`x-${idx}`}
@@ -298,42 +331,42 @@ export function SingleDie3D({
             );
           })}
 
-          <RoundedSculptedFace
+          <RealisticSculptedFace
             faceValue={1}
             sizePx={sizePx}
             shade="front"
             skin={skin}
             transform={`translateZ(${half}px)`}
           />
-          <RoundedSculptedFace
+          <RealisticSculptedFace
             faceValue={6}
             sizePx={sizePx}
             shade="front"
             skin={skin}
             transform={`rotateY(180deg) translateZ(${half}px)`}
           />
-          <RoundedSculptedFace
+          <RealisticSculptedFace
             faceValue={2}
             sizePx={sizePx}
             shade="top"
             skin={skin}
             transform={`rotateX(90deg) translateZ(${half}px)`}
           />
-          <RoundedSculptedFace
+          <RealisticSculptedFace
             faceValue={5}
             sizePx={sizePx}
             shade="bottom"
             skin={skin}
             transform={`rotateX(-90deg) translateZ(${half}px)`}
           />
-          <RoundedSculptedFace
+          <RealisticSculptedFace
             faceValue={3}
             sizePx={sizePx}
             shade="side"
             skin={skin}
             transform={`rotateY(90deg) translateZ(${half}px)`}
           />
-          <RoundedSculptedFace
+          <RealisticSculptedFace
             faceValue={4}
             sizePx={sizePx}
             shade="side"
@@ -461,9 +494,9 @@ export function RealisticObsidianDish({
         height: `${sizePx}px`,
         padding: "4.5px",
         background:
-          "conic-gradient(from 135deg, #fff3b0 0deg, #d99b26 55deg, #7c4d0b 115deg, #f7d674 180deg, #b87c18 245deg, #fff3b0 315deg, #d99b26 360deg)",
+          "conic-gradient(from 135deg, #ffffff 0deg, #a1a1aa 60deg, #3f3f46 120deg, #e4e4e7 180deg, #71717a 245deg, #ffffff 315deg, #a1a1aa 360deg)",
         boxShadow:
-          "0 20px 44px rgba(0,0,0,0.9), 0 4px 12px rgba(0,0,0,0.75), inset 0 1px 2px rgba(255,255,255,0.65)",
+          "0 20px 44px rgba(0,0,0,0.9), 0 4px 12px rgba(0,0,0,0.75), inset 0 1px 2px rgba(255,255,255,0.75)",
       }}
       className={`relative flex items-center justify-center rounded-full select-none ${
         onClick ? "cursor-pointer hover:brightness-105 transition" : ""
@@ -472,9 +505,9 @@ export function RealisticObsidianDish({
       <div
         style={{
           background:
-            "radial-gradient(circle at 46% 38%, #232329 0%, #141418 56%, #08080b 100%)",
+            "radial-gradient(circle at 44% 36%, #26272e 0%, #131318 56%, #07070a 100%)",
           boxShadow:
-            "inset 0 3px 8px rgba(255,255,255,0.08), inset 0 -6px 14px rgba(0,0,0,0.95)",
+            "inset 0 3px 8px rgba(255,255,255,0.1), inset 0 -6px 14px rgba(0,0,0,0.95)",
         }}
         className="relative flex h-full w-full items-center justify-center rounded-full overflow-hidden"
       >
@@ -487,7 +520,7 @@ export function RealisticObsidianDish({
             cy="100"
             r="93"
             fill="none"
-            stroke="#52525b"
+            stroke="#71717a"
             strokeWidth="0.8"
           />
           {Array.from({ length: 12 }).map((_, i) => (
@@ -495,10 +528,10 @@ export function RealisticObsidianDish({
               <path
                 d="M92 14 C96 7, 104 7, 108 14 C112 20, 105 25, 100 22 C95 25, 88 20, 92 14 Z"
                 fill="none"
-                stroke="#63636e"
+                stroke="#71717a"
                 strokeWidth="1.1"
               />
-              <circle cx="100" cy="15" r="1.6" fill="#52525b" />
+              <circle cx="100" cy="15" r="1.5" fill="#71717a" />
             </g>
           ))}
           <circle
@@ -506,7 +539,7 @@ export function RealisticObsidianDish({
             cy="100"
             r="69"
             fill="none"
-            stroke="#3f3f46"
+            stroke="#52525b"
             strokeWidth="1.2"
           />
         </svg>
@@ -516,11 +549,11 @@ export function RealisticObsidianDish({
             width: "70%",
             height: "70%",
             background:
-              "radial-gradient(circle at 48% 44%, #1f1f24 0%, #121216 68%, #09090c 100%)",
+              "radial-gradient(circle at 48% 44%, #1f2026 0%, #111116 68%, #08080b 100%)",
             boxShadow:
-              "inset 0 10px 22px rgba(0,0,0,0.92), inset 0 -2px 6px rgba(255,255,255,0.05), 0 1px 0 rgba(255,255,255,0.07)",
+              "inset 0 10px 22px rgba(0,0,0,0.92), inset 0 -2px 6px rgba(255,255,255,0.06), 0 1px 0 rgba(255,255,255,0.08)",
           }}
-          className="relative flex items-center justify-center rounded-full border border-white/[0.05]"
+          className="relative flex items-center justify-center rounded-full border border-white/[0.06]"
         >
           <div className="relative z-10">{children}</div>
         </div>
@@ -529,7 +562,7 @@ export function RealisticObsidianDish({
   );
 }
 
-// BÁT SƠN MÀI ĐỎ VIỀN VÀNG: Cho phép người ngoài XEM TRỰC TIẾP chuyển động mở bát (spectatorSmooth) nhưng KHÔNG ĐIỀU KHIỂN được!
+// BÁT SƠN MÀI VIỀN KIM LOẠI: Chỉ hiện chữ "Xin mời nặn" khi úp bát (bỏ hướng dẫn phụ & bỏ hẳn chữ P35!)
 export function RealisticRedLacquerBowl({
   sizePx = 194,
   dragOffset = { x: 0, y: 0 },
@@ -537,8 +570,7 @@ export function RealisticRedLacquerBowl({
   canGrab = false,
   isDragging = false,
   spectatorSmooth = false,
-  centerTitle,
-  centerSub,
+  centerTitle = "",
   onPointerDown,
   onPointerMove,
   onPointerUp,
@@ -549,7 +581,7 @@ export function RealisticRedLacquerBowl({
   canGrab?: boolean;
   isDragging?: boolean;
   spectatorSmooth?: boolean;
-  centerTitle: string;
+  centerTitle?: string;
   centerSub?: string;
   onPointerDown?: (e: React.PointerEvent<HTMLDivElement>) => void;
   onPointerMove?: (e: React.PointerEvent<HTMLDivElement>) => void;
@@ -594,16 +626,16 @@ export function RealisticRedLacquerBowl({
       <div
         style={{
           background:
-            "radial-gradient(circle at 44% 38%, #cf2228 0%, #b5171d 44%, #8e0f14 75%, #5c070a 95%, #3d0305 100%)",
+            "radial-gradient(circle at 42% 35%, #d6242a 0%, #b5171d 44%, #8c0e13 75%, #590609 95%, #380204 100%)",
           boxShadow:
-            "inset 0 -14px 26px rgba(45,0,0,0.72), inset 0 6px 16px rgba(255,180,150,0.22)",
+            "inset 0 -14px 26px rgba(45,0,0,0.72), inset 0 6px 16px rgba(255,190,165,0.25)",
         }}
         className="relative flex h-full w-full items-center justify-center rounded-full overflow-hidden"
       >
         <div
           style={{
             background:
-              "radial-gradient(circle at 58% 82%, rgba(249,115,22,0.52) 0%, transparent 48%)",
+              "radial-gradient(circle at 58% 82%, rgba(249,115,22,0.48) 0%, transparent 48%)",
           }}
           className="pointer-events-none absolute inset-0"
         />
@@ -633,41 +665,34 @@ export function RealisticRedLacquerBowl({
             strokeWidth="3.2"
             strokeLinecap="round"
           />
-          <path
-            d="M 65 72 Q 95 62 128 74"
-            fill="none"
-            stroke="rgba(60,5,8,0.22)"
-            strokeWidth="1.2"
-          />
         </svg>
 
         <div
           style={{
-            width: "51%",
-            height: "51%",
+            width: "50%",
+            height: "50%",
             background:
               "radial-gradient(circle at 46% 40%, #b9191f 0%, #8f1015 68%, #69090d 100%)",
             boxShadow:
               "0 3px 10px rgba(45,0,0,0.55), inset 0 3px 8px rgba(55,0,0,0.55), inset 0 -2px 6px rgba(251,146,60,0.25)",
           }}
-          className="relative z-10 flex flex-col items-center justify-center rounded-full border-[2px] border-[#eab308]/90 px-2 text-center"
+          className="relative z-10 flex items-center justify-center rounded-full border-[2px] border-[#eab308]/90 px-2 text-center"
         >
-          <span
-            style={{
-              backgroundImage:
-                "linear-gradient(180deg, #fffbeb 0%, #fde68a 42%, #d97706 90%, #92400e 100%)",
-              WebkitBackgroundClip: "text",
-              WebkitTextFillColor: "transparent",
-              filter: "drop-shadow(0 2px 2px rgba(45,0,0,0.85))",
-            }}
-            className="text-xs sm:text-sm font-black uppercase tracking-tight leading-tight"
-          >
-            {centerTitle}
-          </span>
-          {centerSub && (
-            <span className="mt-0.5 text-[8.5px] font-bold leading-tight text-amber-100/95 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
-              {centerSub}
+          {centerTitle ? (
+            <span
+              style={{
+                backgroundImage:
+                  "linear-gradient(180deg, #fffbeb 0%, #fde68a 45%, #d97706 100%)",
+                WebkitBackgroundClip: "text",
+                WebkitTextFillColor: "transparent",
+                filter: "drop-shadow(0 2px 2px rgba(45,0,0,0.85))",
+              }}
+              className="text-xs sm:text-sm font-black uppercase tracking-tight leading-tight"
+            >
+              {centerTitle}
             </span>
+          ) : (
+            <span className="h-6 w-6 rounded-full border border-[#fde68a]/40 bg-black/15 shadow-inner" />
           )}
         </div>
       </div>
@@ -692,7 +717,6 @@ interface DiceBowlArenaProps {
   justRevealed?: boolean;
   autoOpenBowl: boolean;
   diceSkin?: DiceSkin;
-  countdownSec?: number | null;
   remoteDragOffset?: { x: number; y: number } | null;
   onDragBowlMove?: (offset: { x: number; y: number } | null) => void;
   onToggleAutoOpen: () => void;
@@ -710,7 +734,6 @@ export function DiceBowlArena({
   justRevealed = false,
   autoOpenBowl,
   diceSkin = "ivory",
-  countdownSec = null,
   remoteDragOffset = null,
   onDragBowlMove,
   onToggleAutoOpen,
@@ -736,10 +759,7 @@ export function DiceBowlArena({
   useEffect(() => {
     if (bowlStage !== "tumbling") return;
     const interval = setInterval(() => {
-      setScrambleDice([
-        Math.floor(Math.random() * 6) + 1,
-        Math.floor(Math.random() * 6) + 1,
-      ]);
+      setScrambleDice([rollDie6(), rollDie6()]);
     }, 95);
     return () => clearInterval(interval);
   }, [bowlStage]);
@@ -768,7 +788,6 @@ export function DiceBowlArena({
 
   const displayedDice: [number, number] = isTumbling ? scrambleDice : dice;
 
-  // Nếu mình là người mở bát -> dùng dragOffset tại máy mình; nếu là người xem -> nhận remoteDragOffset trực tiếp từ người đang mở!
   const effectiveDragOffset = canSqueeze
     ? dragOffset
     : remoteDragOffset || { x: 0, y: 0 };
@@ -806,7 +825,6 @@ export function DiceBowlArena({
     const nextPos = { x: Math.round(nx), y: Math.round(ny) };
     setDragOffset(nextPos);
 
-    // Đồng bộ tọa độ kéo bát theo thời gian thực cho toàn bộ người xem trong phòng!
     const now = Date.now();
     if (now - lastSyncSentRef.current >= 45) {
       lastSyncSentRef.current = now;
@@ -829,8 +847,6 @@ export function DiceBowlArena({
     });
   };
 
-  const dragDist = Math.hypot(effectiveDragOffset.x, effectiveDragOffset.y);
-
   const bowlAnimClass =
     bowlStage === "dropping"
       ? "animate-porcelain-drop pointer-events-none"
@@ -838,47 +854,28 @@ export function DiceBowlArena({
       ? "animate-porcelain-slide-open pointer-events-none"
       : "";
 
+  // ĐÚNG YÊU CẦU: Khi úp bát chỉ ghi "Xin mời nặn" (bỏ dòng hướng dẫn phụ), lúc khác KHÔNG ghi chữ P35 hay chữ gì cả!
   const centerTitle =
-    bowlStage === "covered" && !localSlidingAway
-      ? canSqueeze
-        ? "Xin mời nặn!"
-        : dragDist > 4
-        ? "Đang hé bát..."
-        : "Đang nặn..."
-      : countdownSec !== null
-      ? String(countdownSec)
-      : "P35";
-
-  const centerSub =
-    bowlStage === "covered" && !localSlidingAway
-      ? canSqueeze
-        ? dragDist > 10
-          ? "Kéo thêm để mở..."
-          : "Giữ & kéo trượt bát"
-        : `${rollerName || "Người chơi"} đang mở bát`
-      : undefined;
+    bowlStage === "covered" && !localSlidingAway ? "Xin mời nặn" : "";
 
   return (
     <div className="flex flex-col items-center space-y-2 select-none">
-      <div className="flex items-center gap-2 rounded-full border border-amber-400/25 bg-black/45 px-3 py-1 text-[11px] shadow-md backdrop-blur-sm">
-        <span className="text-gray-300 font-medium">Chế độ bát:</span>
+      {/* CHẾ ĐỘ BÁT PHONG CÁCH KÍNH LỎNG TRONG SUỐT */}
+      <div className="liquid-pill flex items-center gap-2 rounded-full px-3.5 py-1 text-[11px]">
+        <span className="text-zinc-300 font-medium">Chế độ bát:</span>
         <button
           type="button"
           onClick={onToggleAutoOpen}
-          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-extrabold transition ${
-            autoOpenBowl
-              ? "bg-sky-500/20 text-sky-300 border border-sky-400/45 shadow-[0_0_12px_rgba(56,189,248,0.28)]"
-              : "bg-amber-500/20 text-amber-300 border border-amber-400/50 shadow-[0_0_14px_rgba(251,191,36,0.35)]"
-          }`}
+          className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-0.5 font-extrabold text-white border border-white/20 hover:bg-white/20 transition"
         >
           {autoOpenBowl ? (
             <>
-              <BowlLiftIcon className="h-3.5 w-3.5 text-sky-300 drop-shadow-[0_0_6px_rgba(56,189,248,0.75)]" />
+              <BowlLiftIcon className="h-3.5 w-3.5 text-white" />
               <span>Tự mở bát</span>
             </>
           ) : (
             <>
-              <Hand className="h-3.5 w-3.5 text-amber-300 drop-shadow-[0_0_6px_rgba(251,191,36,0.75)]" />
+              <Hand className="h-3.5 w-3.5 text-white" />
               <span>Nặn bát thủ công</span>
             </>
           )}
@@ -887,7 +884,7 @@ export function DiceBowlArena({
 
       <div className="relative flex h-[202px] w-[202px] items-center justify-center">
         {justRevealed && (
-          <div className="pointer-events-none absolute inset-1 rounded-full border-4 border-amber-300/85 shadow-[0_0_40px_rgba(251,191,36,0.8)] animate-dish-golden-burst" />
+          <div className="pointer-events-none absolute inset-1 rounded-full border-4 border-white/80 shadow-[0_0_40px_rgba(255,255,255,0.65)] animate-dish-golden-burst" />
         )}
 
         <RealisticObsidianDish
@@ -895,7 +892,7 @@ export function DiceBowlArena({
           onClick={!showBowl && !isTumbling ? onRollClick : undefined}
         >
           {!showBowl && !isTumbling && isDouble && (
-            <div className="pointer-events-none absolute -top-9 left-1/2 z-30 -translate-x-1/2 flex items-center gap-1 whitespace-nowrap rounded-full bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 px-3 py-0.5 text-[10px] font-black uppercase text-black shadow-lg animate-bounce">
+            <div className="liquid-btn-primary pointer-events-none absolute -top-9 left-1/2 z-30 -translate-x-1/2 flex items-center gap-1 whitespace-nowrap rounded-full px-3 py-0.5 text-[10px] font-black uppercase animate-bounce">
               <Sparkles className="h-3 w-3" /> ĐÔI {dice[0]}-{dice[1]}!
             </div>
           )}
@@ -905,7 +902,7 @@ export function DiceBowlArena({
             spinCount={spinCount}
             rolling={isTumbling}
             isDouble={isDouble && !showBowl}
-            sizePx={50}
+            sizePx={52}
             viewMode="dish"
             skin={diceSkin}
           />
@@ -920,7 +917,6 @@ export function DiceBowlArena({
             isDragging={isDragging}
             spectatorSmooth={!canSqueeze && bowlStage === "covered"}
             centerTitle={centerTitle}
-            centerSub={centerSub}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
@@ -933,14 +929,14 @@ export function DiceBowlArena({
           <button
             type="button"
             onClick={triggerSlideOpenBowl}
-            className="inline-flex items-center gap-2 rounded-xl border border-amber-400/50 bg-gradient-to-r from-[#881318] via-[#b91c1c] to-[#7f1d1d] px-4 py-1.5 text-xs font-extrabold text-amber-100 shadow-[0_6px_20px_rgba(185,28,28,0.45)] hover:brightness-110 active:scale-95 transition"
+            className="liquid-pill inline-flex items-center gap-2 rounded-xl px-4 py-1.5 text-xs font-extrabold text-white hover:bg-white/15 active:scale-95 transition"
           >
-            <BowlLiftIcon className="h-4 w-4 text-amber-300" />
+            <BowlLiftIcon className="h-4 w-4 text-white" />
             <span>Mở bát ngay</span>
           </button>
         ) : (
-          <div className="rounded-full border border-amber-400/30 bg-black/40 px-3.5 py-1 text-[11px] font-bold text-amber-200">
-            👀 Đang xem trực tiếp <b>{rollerName}</b> nặn mở bát...
+          <div className="liquid-pill rounded-full px-3.5 py-1 text-[11px] font-bold text-zinc-200">
+            👀 Đang xem <b>{rollerName}</b> mở bát...
           </div>
         )
       )}

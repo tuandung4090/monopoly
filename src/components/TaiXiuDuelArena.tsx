@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { GameState, TaiXiuChoice } from "@/types/game";
 import { formatVNDFull, formatVNDShort } from "@/lib/format";
+import { rollDie6 } from "@/lib/mt19937_64";
 import { sound } from "@/lib/sound";
 import PlayerAvatar from "./PlayerAvatar";
 import {
@@ -96,11 +97,7 @@ export default function TaiXiuDuelArena({
       }, 0);
 
       const scrambleTimer = setInterval(() => {
-        setScrambleTrio([
-          Math.floor(Math.random() * 6) + 1,
-          Math.floor(Math.random() * 6) + 1,
-          Math.floor(Math.random() * 6) + 1,
-        ]);
+        setScrambleTrio([rollDie6(), rollDie6(), rollDie6()]);
       }, 90);
 
       const t1 = setTimeout(() => {
@@ -398,18 +395,7 @@ export default function TaiXiuDuelArena({
                   squeezePhase === "covered"
                 }
                 centerTitle={
-                  duel.stage === "pick_choice"
-                    ? "3 Xúc Xắc"
-                    : isChallenger
-                    ? "Xin mời nặn!"
-                    : "Đang nặn..."
-                }
-                centerSub={
-                  duel.stage === "pick_choice"
-                    ? "Hãy chọn cửa cược"
-                    : isChallenger
-                    ? `Đã đặt ${labelOfChoice(duel.choice)} • Kéo bát!`
-                    : `Xem trực tiếp ${challenger.name} mở bát`
+                  duel.stage === "squeeze" ? "Xin mời nặn" : ""
                 }
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}

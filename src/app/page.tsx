@@ -12,7 +12,11 @@ import {
 } from "firebase/database";
 import { db } from "@/lib/firebase";
 import { sound } from "@/lib/sound";
-import { compressImageToAvatarDataUrl } from "@/lib/avatar";
+import {
+  WALLPAPER_PRESETS,
+  compressImageToAvatarDataUrl,
+  compressImageToWallpaperDataUrl,
+} from "@/lib/avatar";
 import { MAPS } from "@/data/maps";
 import {
   PLAYER_COLORS,
@@ -29,6 +33,7 @@ import {
   Crown,
   Gem,
   Home,
+  Image as ImageIcon,
   KeyRound,
   LogIn,
   Plane,
@@ -101,7 +106,7 @@ function getActiveOnlinePlayerCount(
 function HeroDice3D() {
   return (
     <div className="animate-float-dice relative mx-auto flex h-32 w-32 items-center justify-center select-none">
-      <div className="pointer-events-none absolute inset-3 rounded-full bg-purple-500/25 blur-2xl" />
+      <div className="pointer-events-none absolute inset-3 rounded-full bg-white/15 blur-2xl" />
       <SingleDie3D
         value={1}
         spinCount={0}
@@ -119,6 +124,10 @@ export default function HomePage() {
   const [playerName, setPlayerName] = useState("td");
   const [avatarColor, setAvatarColor] = useState(PLAYER_COLORS[3]);
   const [avatarImg, setAvatarImg] = useState<string | null>(null);
+  const [customBg, setCustomBg] = useState<string>("");
+  const [bgDim, setBgDim] = useState<number>(58);
+  const [showBgModal, setShowBgModal] = useState(false);
+
   const [roomCode, setRoomCode] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -131,6 +140,7 @@ export default function HomePage() {
   const [loadingRooms, setLoadingRooms] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const bgFileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setMyId(getOrCreatePlayerId());
@@ -140,9 +150,38 @@ export default function HomePage() {
     if (savedColor) setAvatarColor(savedColor);
     const savedAvatar = localStorage.getItem("ctp_player_avatar");
     if (savedAvatar) setAvatarImg(savedAvatar);
-    const savedTheme = localStorage.getItem("ctp_ui_theme") || "purple";
+    const savedTheme = localStorage.getItem("ctp_ui_theme") || "bw";
     document.documentElement.setAttribute("data-theme", savedTheme);
+    const savedBg = localStorage.getItem("ctp_custom_bg") || "";
+    const savedDim = Number(localStorage.getItem("ctp_custom_bg_dim") || "58");
+    setCustomBg(savedBg);
+    setBgDim(Number.isFinite(savedDim) ? savedDim : 58);
   }, []);
+
+  const applyWallpaper = (url: string) => {
+    setCustomBg(url);
+    if (url) {
+      localStorage.setItem("ctp_custom_bg", url);
+    } else {
+      localStorage.removeItem("ctp_custom_bg");
+    }
+  };
+
+  const handleUploadWallpaper = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToWallpaperDataUrl(file, 1440);
+      applyWallpaper(dataUrl);
+      sound.playClick();
+    } catch {
+      setError("Không thể tải ảnh nền này. Hãy chọn file ảnh khác!");
+    } finally {
+      e.target.value = "";
+    }
+  };
 
   const handleUploadAvatarFile = async (
     e: React.ChangeEvent<HTMLInputElement>
@@ -333,286 +372,394 @@ export default function HomePage() {
   }
 
   return (
-    <main className="theme-shell relative flex min-h-screen flex-col items-center justify-center overflow-hidden px-4 select-none">
-      <header className="fixed top-0 left-0 right-0 z-20 flex items-center justify-between px-6 py-5">
-        <button
-          onClick={toggleMute}
-          title={muted ? "Bật âm thanh" : "Tắt âm thanh"}
-          className="rounded-xl p-2 text-gray-400 hover:bg-white/5 hover:text-white transition"
-        >
-          {muted ? (
-            <VolumeX className="h-5 w-5 text-rose-400" />
-          ) : (
-            <Volume2 className="h-5 w-5" />
-          )}
-        </button>
-
-        <div className="theme-panel flex items-center gap-2 rounded-full border border-white/10 px-3.5 py-1.5 text-xs text-gray-300">
-          <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-          <span>Online Server VN</span>
-        </div>
-      </header>
-
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-center gap-10 pb-8 opacity-[0.07]">
-        <Home className="h-12 w-12 -rotate-12" />
-        <Coins className="h-16 w-16 rotate-12" />
-        <Plane className="h-20 w-20 -rotate-6" />
-        <Crown className="h-16 w-16 rotate-6" />
-        <Gem className="h-14 w-14 -rotate-12" />
-        <Sparkles className="h-12 w-12 rotate-12" />
-      </div>
-
-      <div className="relative z-10 flex w-full max-w-md flex-col items-center text-center space-y-6">
-        <div className="space-y-2">
-          <HeroDice3D />
-
-          <h1 className="text-5xl sm:text-6xl font-black tracking-tight">
-            P35
-            <span className="ml-2 text-2xl sm:text-3xl font-extrabold text-[#9d8df1]">
-              by td
-            </span>
-          </h1>
-          <p className="text-sm sm:text-base font-medium text-[#8e82ad]">
-            Rule the economy • Làm chủ cuộc chơi
-          </p>
-        </div>
-
-        {/* KHUNG HỒ SƠ & TẢI ẢNH AVATAR TRỰC TIẾP Ở SẢNH CHỜ */}
-        <div className="theme-panel flex flex-col items-center gap-2.5 rounded-2xl border border-white/10 px-5 py-3.5 shadow-lg">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            onChange={handleUploadAvatarFile}
-            className="hidden"
+    <div className={customBg ? "has-custom-wallpaper" : ""}>
+      {customBg && (
+        <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
+          <img
+            src={customBg}
+            alt=""
+            className="h-full w-full object-cover scale-105"
           />
-
-          <div className="flex items-center gap-3.5">
-            <div className="relative">
-              <button
-                type="button"
-                title="Bấm để đổi màu viền nhân vật"
-                onClick={() => {
-                  const nextIdx =
-                    (PLAYER_COLORS.indexOf(avatarColor) + 1) %
-                    PLAYER_COLORS.length;
-                  const nextC = PLAYER_COLORS[nextIdx];
-                  setAvatarColor(nextC);
-                  localStorage.setItem("ctp_player_color", nextC);
-                }}
-              >
-                <PlayerAvatar
-                  color={avatarColor}
-                  avatar={avatarImg}
-                  size="lg"
-                  glow
-                />
-              </button>
-              <button
-                type="button"
-                title="Tải ảnh Avatar của bạn lên"
-                onClick={() => fileInputRef.current?.click()}
-                className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-[#7c4dff] text-white shadow-md hover:bg-[#8d62ff] transition"
-              >
-                <Camera className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            <div className="text-left">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-[#8e82ad]">
-                Playing as
-              </div>
-              <input
-                value={playerName}
-                onChange={(e) => setPlayerName(e.target.value)}
-                placeholder="Nhập tên của bạn..."
-                maxLength={18}
-                className="w-40 bg-transparent text-sm font-bold text-white focus:outline-none"
-              />
-              <div className="mt-1 flex items-center gap-2 text-[10px]">
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="font-bold text-purple-400 hover:underline"
-                >
-                  Đổi ảnh Avatar
-                </button>
-                {avatarImg && (
-                  <button
-                    type="button"
-                    onClick={handleClearAvatar}
-                    className="inline-flex items-center gap-0.5 text-gray-400 hover:text-rose-400"
-                  >
-                    <RotateCcw className="h-2.5 w-2.5" /> Mặc định
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="w-full max-w-xs space-y-3.5">
-          <button
-            onClick={handleQuickPlay}
-            className="mx-auto flex w-52 items-center justify-center gap-2 rounded-2xl bg-[#7c4dff] py-4 text-lg font-extrabold text-white shadow-[0_10px_35px_rgba(124,77,255,0.5)] hover:bg-[#8c62ff] hover:scale-[1.02] active:scale-95 transition"
-          >
-            <ChevronsRight className="h-5 w-5" /> Play
-          </button>
-
-          <div className="flex items-center justify-center gap-3 pt-1">
-            <button
-              onClick={handleOpenAllRooms}
-              className="theme-sub flex items-center gap-2 rounded-xl border border-purple-400/20 px-4 py-2.5 text-xs font-bold hover:brightness-110 transition"
-            >
-              <Users className="h-4 w-4 text-purple-400" /> All rooms
-            </button>
-            <button
-              onClick={() => createNewRoom(true)}
-              className="theme-sub flex items-center gap-2 rounded-xl border border-purple-400/20 px-4 py-2.5 text-xs font-bold hover:brightness-110 transition"
-            >
-              <KeyRound className="h-4 w-4 text-purple-400" /> Create a private
-              game
-            </button>
-          </div>
-
-          <form
-            onSubmit={handleJoinByCode}
-            className="flex items-center gap-2 pt-2"
-          >
-            <input
-              value={roomCode}
-              onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
-              placeholder="Nhập mã phòng (VD: AB12CD)..."
-              maxLength={6}
-              className="theme-panel flex-1 rounded-xl border border-white/10 px-3.5 py-2.5 text-xs font-bold tracking-widest uppercase placeholder:normal-case placeholder:tracking-normal placeholder:font-normal placeholder:text-gray-500 focus:border-purple-400 focus:outline-none"
-            />
-            <button
-              type="submit"
-              className="flex items-center gap-1 rounded-xl bg-[#7c4dff] px-3.5 py-2.5 text-xs font-bold text-white hover:bg-[#8d62ff] transition"
-            >
-              <LogIn className="h-3.5 w-3.5" /> Vào
-            </button>
-          </form>
-        </div>
-      </div>
-
-      {error && (
-        <div className="theme-panel fixed bottom-6 z-30 flex items-center gap-4 rounded-2xl border border-purple-400/25 px-5 py-3.5 text-left shadow-2xl backdrop-blur-md">
-          <div>
-            <div className="text-xs font-bold text-white">{error}</div>
-            <div className="text-[11px] text-gray-400">
-              Hãy kiểm tra lại hoặc tạo phòng mới.
-            </div>
-          </div>
-          <button
-            onClick={() => setError("")}
-            className="text-gray-400 hover:text-white"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div
+            style={{ backgroundColor: `rgba(4, 4, 7, ${bgDim / 100})` }}
+            className="absolute inset-0"
+          />
         </div>
       )}
 
-      {showRoomsModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="theme-panel w-full max-w-md rounded-3xl border border-purple-500/30 p-5 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <div className="flex items-center gap-2 text-base font-extrabold text-white">
-                <Users className="h-5 w-5 text-purple-400" /> Phòng đang mở
-              </div>
-              <div className="flex items-center gap-1">
+      <main className="theme-shell relative z-10 flex min-h-screen flex-col items-center justify-center overflow-hidden px-4 select-none">
+        <input
+          ref={bgFileInputRef}
+          type="file"
+          accept="image/*"
+          onChange={handleUploadWallpaper}
+          className="hidden"
+        />
+
+        <header className="fixed top-0 left-0 right-0 z-20 flex items-center justify-between px-6 py-5">
+          <div className="flex items-center gap-2">
+            <button
+              onClick={toggleMute}
+              title={muted ? "Bật âm thanh" : "Tắt âm thanh"}
+              className="liquid-pill rounded-xl p-2 text-zinc-200 hover:text-white transition"
+            >
+              {muted ? (
+                <VolumeX className="h-5 w-5 text-rose-400" />
+              ) : (
+                <Volume2 className="h-5 w-5" />
+              )}
+            </button>
+            <button
+              onClick={() => setShowBgModal(true)}
+              title="Tùy chỉnh Ảnh nền Kính Lỏng"
+              className="liquid-pill inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-zinc-200 hover:text-white transition"
+            >
+              <ImageIcon className="h-4 w-4" />
+              <span>Ảnh nền</span>
+            </button>
+          </div>
+
+          <div className="liquid-pill flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs text-zinc-200">
+            <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
+            <span>Online Server VN</span>
+          </div>
+        </header>
+
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-center gap-10 pb-8 opacity-[0.06]">
+          <Home className="h-12 w-12 -rotate-12" />
+          <Coins className="h-16 w-16 rotate-12" />
+          <Plane className="h-20 w-20 -rotate-6" />
+          <Crown className="h-16 w-16 rotate-6" />
+          <Gem className="h-14 w-14 -rotate-12" />
+          <Sparkles className="h-12 w-12 rotate-12" />
+        </div>
+
+        <div className="relative z-10 flex w-full max-w-md flex-col items-center text-center space-y-6">
+          <div className="space-y-2">
+            <HeroDice3D />
+
+            <h1 className="text-5xl sm:text-6xl font-black tracking-tight text-white">
+              P35
+              <span className="ml-2 text-2xl sm:text-3xl font-extrabold text-zinc-400">
+                by td
+              </span>
+            </h1>
+            <p className="text-sm sm:text-base font-medium text-zinc-400">
+              Rule the economy • Làm chủ cuộc chơi
+            </p>
+          </div>
+
+          {/* KHUNG HỒ SƠ KÍNH LỎNG TRONG SUỐT */}
+          <div className="theme-panel flex flex-col items-center gap-2.5 rounded-2xl px-5 py-3.5">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleUploadAvatarFile}
+              className="hidden"
+            />
+
+            <div className="flex items-center gap-3.5">
+              <div className="relative">
                 <button
-                  onClick={handleOpenAllRooms}
-                  title="Làm mới & dọn phòng trống"
-                  className="rounded-lg p-1.5 text-gray-400 hover:bg-white/10 hover:text-white transition"
+                  type="button"
+                  title="Bấm để đổi màu viền nhân vật"
+                  onClick={() => {
+                    const nextIdx =
+                      (PLAYER_COLORS.indexOf(avatarColor) + 1) %
+                      PLAYER_COLORS.length;
+                    const nextC = PLAYER_COLORS[nextIdx];
+                    setAvatarColor(nextC);
+                    localStorage.setItem("ctp_player_color", nextC);
+                  }}
                 >
-                  <RefreshCw
-                    className={`h-4 w-4 ${loadingRooms ? "animate-spin" : ""}`}
+                  <PlayerAvatar
+                    color={avatarColor}
+                    avatar={avatarImg}
+                    size="lg"
+                    glow
                   />
                 </button>
                 <button
-                  onClick={() => setShowRoomsModal(false)}
-                  className="rounded-lg p-1 text-gray-400 hover:bg-white/10"
+                  type="button"
+                  title="Tải ảnh Avatar của bạn lên"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="liquid-btn-primary absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full shadow-md transition"
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <div className="text-left">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                  Playing as
+                </div>
+                <input
+                  value={playerName}
+                  onChange={(e) => setPlayerName(e.target.value)}
+                  placeholder="Nhập tên của bạn..."
+                  maxLength={18}
+                  className="w-40 bg-transparent text-sm font-bold text-white focus:outline-none"
+                />
+                <div className="mt-1 flex items-center gap-2 text-[10px]">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="font-bold text-zinc-200 hover:text-white hover:underline"
+                  >
+                    Đổi ảnh Avatar
+                  </button>
+                  {avatarImg && (
+                    <button
+                      type="button"
+                      onClick={handleClearAvatar}
+                      className="inline-flex items-center gap-0.5 text-zinc-400 hover:text-rose-300"
+                    >
+                      <RotateCcw className="h-2.5 w-2.5" /> Mặc định
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="w-full max-w-xs space-y-3.5">
+            <button
+              onClick={handleQuickPlay}
+              className="liquid-btn-primary mx-auto flex w-52 items-center justify-center gap-2 rounded-2xl py-4 text-lg font-black hover:scale-[1.02] active:scale-95 transition"
+            >
+              <ChevronsRight className="h-5 w-5" /> Play
+            </button>
+
+            <div className="flex items-center justify-center gap-3 pt-1">
+              <button
+                onClick={handleOpenAllRooms}
+                className="liquid-pill flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold text-white hover:brightness-125 transition"
+              >
+                <Users className="h-4 w-4 text-zinc-200" /> All rooms
+              </button>
+              <button
+                onClick={() => createNewRoom(true)}
+                className="liquid-pill flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold text-white hover:brightness-125 transition"
+              >
+                <KeyRound className="h-4 w-4 text-zinc-200" /> Create a private
+                game
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleJoinByCode}
+              className="flex items-center gap-2 pt-2"
+            >
+              <input
+                value={roomCode}
+                onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
+                placeholder="Nhập mã phòng (VD: AB12CD)..."
+                maxLength={6}
+                className="theme-panel flex-1 rounded-xl px-3.5 py-2.5 text-xs font-bold tracking-widest uppercase text-white placeholder:normal-case placeholder:tracking-normal placeholder:font-normal placeholder:text-zinc-500 focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="liquid-btn-primary flex items-center gap-1 rounded-xl px-3.5 py-2.5 text-xs font-extrabold transition"
+              >
+                <LogIn className="h-3.5 w-3.5" /> Vào
+              </button>
+            </form>
+          </div>
+        </div>
+
+        {error && (
+          <div className="theme-panel fixed bottom-6 z-30 flex items-center gap-4 rounded-2xl px-5 py-3.5 text-left">
+            <div>
+              <div className="text-xs font-bold text-white">{error}</div>
+              <div className="text-[11px] text-zinc-400">
+                Hãy kiểm tra lại hoặc tạo phòng mới.
+              </div>
+            </div>
+            <button
+              onClick={() => setError("")}
+              className="text-zinc-400 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
+        {/* MODAL CHỌN ẢNH NỀN TRANG CHỦ */}
+        {showBgModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-md">
+            <div className="theme-panel w-full max-w-md rounded-3xl p-5 space-y-4">
+              <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                <div className="flex items-center gap-2 text-base font-extrabold text-white">
+                  <ImageIcon className="h-5 w-5 text-zinc-200" /> Tùy chỉnh Ảnh nền
+                </div>
+                <button
+                  onClick={() => setShowBgModal(false)}
+                  className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
                 >
                   <X className="h-5 w-5" />
                 </button>
               </div>
-            </div>
 
-            <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
-              {loadingRooms ? (
-                <p className="py-8 text-center text-xs text-gray-400">
-                  Đang quét & dọn dẹp phòng trống...
-                </p>
-              ) : publicRooms.length === 0 ? (
-                <div className="py-8 text-center space-y-3">
-                  <p className="text-xs text-gray-400">
-                    Hiện chưa có phòng công khai nào đang có người chờ.
-                  </p>
+              <div className="grid grid-cols-2 gap-2">
+                {WALLPAPER_PRESETS.map((wp) => (
                   <button
-                    onClick={() => {
-                      setShowRoomsModal(false);
-                      createNewRoom(false);
-                    }}
-                    className="rounded-xl bg-[#7c4dff] px-4 py-2 text-xs font-bold text-white hover:bg-[#8d62ff]"
+                    key={wp.id}
+                    type="button"
+                    onClick={() => applyWallpaper(wp.url)}
+                    className={`liquid-pill rounded-xl p-2.5 text-xs font-bold text-left transition ${
+                      customBg === wp.url ? "ring-2 ring-white text-white" : "text-zinc-300"
+                    }`}
                   >
-                    + Tạo phòng công khai đầu tiên
+                    {wp.name}
                   </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => bgFileInputRef.current?.click()}
+                  className="liquid-btn-primary flex-1 rounded-xl py-2.5 text-xs font-extrabold transition"
+                >
+                  Tải ảnh từ máy tính
+                </button>
+                {customBg && (
+                  <button
+                    type="button"
+                    onClick={() => applyWallpaper("")}
+                    className="liquid-pill rounded-xl px-3.5 py-2.5 text-xs font-bold text-zinc-200"
+                  >
+                    Xóa nền
+                  </button>
+                )}
+              </div>
+
+              {customBg && (
+                <div className="space-y-1.5 text-xs">
+                  <div className="flex justify-between text-zinc-300 font-semibold">
+                    <span>Độ phủ tối nền</span>
+                    <span>{bgDim}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={15}
+                    max={88}
+                    value={bgDim}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setBgDim(v);
+                      localStorage.setItem("ctp_custom_bg_dim", String(v));
+                    }}
+                    className="w-full accent-white"
+                  />
                 </div>
-              ) : (
-                publicRooms.map(({ room: r, activeCount }) => {
-                  const mapObj =
-                    MAPS.find((m) => m.id === r.mapId) || MAPS[0];
-                  const isMine = r.hostId === myId;
-                  return (
-                    <div
-                      key={r.id}
-                      className="theme-sub flex items-center justify-between rounded-2xl border border-white/10 px-4 py-3"
-                    >
-                      <div className="min-w-0 pr-2">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-extrabold text-white">
-                            Phòng #{r.id}
-                          </span>
-                          <span className="truncate rounded-full bg-purple-500/20 px-2 py-0.5 text-[10px] font-semibold text-purple-300">
-                            {mapObj.name}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-emerald-400">
-                          Đang online: {activeCount}/{r.rules?.maxPlayers || 4}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {isMine && (
-                          <button
-                            onClick={() => handleDeleteRoomFromList(r.id)}
-                            title="Xóa phòng này"
-                            className="rounded-xl bg-rose-500/15 p-2 text-rose-400 hover:bg-rose-500/30 transition"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        )}
-                        <button
-                          onClick={() => {
-                            localStorage.setItem(
-                              "ctp_player_name",
-                              playerName.trim() || "td"
-                            );
-                            router.push(`/room/${r.id}`);
-                          }}
-                          className="rounded-xl bg-[#7c4dff] px-4 py-2 text-xs font-bold text-white hover:bg-[#8d62ff]"
-                        >
-                          Vào ngay
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })
               )}
             </div>
           </div>
-        </div>
-      )}
-    </main>
+        )}
+
+        {showRoomsModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-md">
+            <div className="theme-panel w-full max-w-md rounded-3xl p-5 space-y-4">
+              <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                <div className="flex items-center gap-2 text-base font-extrabold text-white">
+                  <Users className="h-5 w-5 text-zinc-200" /> Phòng đang mở
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={handleOpenAllRooms}
+                    title="Làm mới & dọn phòng trống"
+                    className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white transition"
+                  >
+                    <RefreshCw
+                      className={`h-4 w-4 ${loadingRooms ? "animate-spin" : ""}`}
+                    />
+                  </button>
+                  <button
+                    onClick={() => setShowRoomsModal(false)}
+                    className="rounded-lg p-1 text-zinc-400 hover:bg-white/10"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="max-h-72 space-y-2 overflow-y-auto">
+                {loadingRooms ? (
+                  <p className="py-8 text-center text-xs text-zinc-400">
+                    Đang quét & dọn dẹp phòng trống...
+                  </p>
+                ) : publicRooms.length === 0 ? (
+                  <div className="py-8 text-center space-y-3">
+                    <p className="text-xs text-zinc-400">
+                      Hiện chưa có phòng công khai nào đang có người chờ.
+                    </p>
+                    <button
+                      onClick={() => {
+                        setShowRoomsModal(false);
+                        createNewRoom(false);
+                      }}
+                      className="liquid-btn-primary rounded-xl px-4 py-2 text-xs font-extrabold"
+                    >
+                      + Tạo phòng công khai đầu tiên
+                    </button>
+                  </div>
+                ) : (
+                  publicRooms.map(({ room: r, activeCount }) => {
+                    const mapObj =
+                      MAPS.find((m) => m.id === r.mapId) || MAPS[0];
+                    const isMine = r.hostId === myId;
+                    return (
+                      <div
+                        key={r.id}
+                        className="theme-sub flex items-center justify-between rounded-2xl px-4 py-3"
+                      >
+                        <div className="min-w-0 pr-2">
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm font-extrabold text-white">
+                              Phòng #{r.id}
+                            </span>
+                            <span className="liquid-pill truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-zinc-200">
+                              {mapObj.name}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-zinc-300">
+                            Đang online: {activeCount}/{r.rules?.maxPlayers || 4}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {isMine && (
+                            <button
+                              onClick={() => handleDeleteRoomFromList(r.id)}
+                              title="Xóa phòng này"
+                              className="rounded-xl bg-rose-500/15 p-2 text-rose-400 hover:bg-rose-500/30 transition"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
+                          <button
+                            onClick={() => {
+                              localStorage.setItem(
+                                "ctp_player_name",
+                                playerName.trim() || "td"
+                              );
+                              router.push(`/room/${r.id}`);
+                            }}
+                            className="liquid-btn-primary rounded-xl px-4 py-2 text-xs font-extrabold"
+                          >
+                            Vào ngay
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
   );
 }
