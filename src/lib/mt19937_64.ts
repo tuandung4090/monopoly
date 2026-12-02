@@ -10,8 +10,12 @@ const MASK_64 = BigInt("0xffffffffffffffff");
 const MASK_32 = BigInt("0xffffffff");
 const B0 = BigInt(0);
 const B1 = BigInt(1);
+const B5 = BigInt(5);
+const B6 = BigInt(6);
+const B7 = BigInt(7);
 const B17 = BigInt(17);
 const B29 = BigInt(29);
+const B30_MAX = BigInt(29);
 const B32 = BigInt(32);
 const B37 = BigInt(37);
 const B43 = BigInt(43);
@@ -19,6 +23,15 @@ const TEMPER_M1 = BigInt("0x5555555555555555");
 const TEMPER_M2 = BigInt("0x71d67fffeda60000");
 const TEMPER_M3 = BigInt("0xfff7eee000000000");
 const MOD_64 = MASK_64 + B1;
+const E18 = BigInt("1000000000000000000");
+const DOUBLE_MIN_BASE = BigInt("40000000000000000"); // 4.0%..10.0% ngẫu nhiên mỗi lượt (TB ~7%, giảm >2x so với 16.67%)
+const DOUBLE_MAX_BASE = BigInt("100000000000000000");
+const DOUBLE_MIN_S1 = BigInt("25000000000000000"); // 2.5%..6.5% nếu vừa ra 1 đôi
+const DOUBLE_MAX_S1 = BigInt("65000000000000000");
+const DOUBLE_MIN_S2 = BigInt("10000000000000000"); // 1.0%..4.0% nếu đã ra 2 đôi liên tiếp
+const DOUBLE_MAX_S2 = BigInt("40000000000000000");
+
+let entropyCallSeq = 0;
 
 // Tương đương std::seed_seq::generate tạo mảng hạt giống 32-bit không thiên lệch từ các nguồn entropy
 function generateSeedSeq(inputs: number[], outLength: number): Uint32Array {
@@ -75,34 +88,56 @@ function generateSeedSeq(inputs: number[], outLength: number): Uint32Array {
 }
 
 function collectEntropySeeds(): number[] {
-  // 1. Nguồn phần cứng CSPRNG (tương đương std::random_device{}())
+  const tStart =
+    typeof performance !== "undefined" ? performance.now() : Date.now();
+  entropyCallSeq = (entropyCallSeq + 1) >>> 0;
+
+  // 1. Nguồn phần cứng CSPRNG đa từ 32-bit (tương đương std::random_device{}())
   let hw0 = 0x9e3779b9;
   let hw1 = 0x243f6a88;
-  if (typeof globalThis.crypto !== "undefined" && globalThis.crypto.getRandomValues) {
-    const arr = new Uint32Array(2);
+  let hw2 = 0xb7e15162;
+  if (
+    typeof globalThis.crypto !== "undefined" &&
+    globalThis.crypto.getRandomValues
+  ) {
+    const arr = new Uint32Array(3);
     globalThis.crypto.getRandomValues(arr);
     hw0 = arr[0] >>> 0;
     hw1 = arr[1] >>> 0;
+    hw2 = arr[2] >>> 0;
   } else {
     hw0 = Math.floor(Math.random() * 0x100000000) >>> 0;
     hw1 = Math.floor(Math.random() * 0x100000000) >>> 0;
+    hw2 = Math.floor(Math.random() * 0x100000000) >>> 0;
   }
 
   // 2. Đồng hồ độ phân giải cao (tương đương chrono::high_resolution_clock::now().time_since_epoch().count())
   const nowMs = Date.now();
   const perfNs =
-    typeof performance !== "undefined" ? Math.floor(performance.now() * 1_000_000) : 0;
-  const hiClock = ((nowMs ^ perfNs) >>> 0);
+    typeof performance !== "undefined"
+      ? Math.floor(performance.now() * 1_000_000)
+      : 0;
+  const clkLo = (nowMs ^ perfNs) >>> 0;
+  const clkHi =
+    (Math.floor(nowMs / 0x100000000) ^
+      Math.floor(perfNs / 0x100000000) ^
+      hw2) >>>
+    0;
 
-  // 3. Nhiễu cấp phát bộ nhớ / thời điểm khởi tạo đối tượng (tương đương (uintptr_t)make_unique<char>().get())
-  const allocProbe = { token: Symbol("entropy"), ts: nowMs };
+  // 3. Nhiễu cấp phát bộ nhớ & độ trễ vi mô thực tế (tương đương (uintptr_t)make_unique<char>().get())
+  const heapBox = new Uint32Array(4);
+  heapBox[0] = entropyCallSeq;
+  heapBox[1] = hw0 ^ clkLo;
+  const tEnd =
+    typeof performance !== "undefined" ? performance.now() : Date.now();
+  const allocDeltaNs = Math.floor((tEnd - tStart) * 1_000_000) >>> 0;
   const heapJitter =
-    ((String(allocProbe.token).length * 2654435761) ^
-      ((nowMs / 0x100000000) | 0) ^
+    (Math.imul(entropyCallSeq ^ heapBox[1], 2654435761) ^
+      allocDeltaNs ^
       hw1) >>>
     0;
 
-  return [hw0, hiClock, heapJitter];
+  return [hw0, clkLo, heapJitter, hw1, clkHi, hw2];
 }
 
 class MT19937_64 {
@@ -116,12 +151,36 @@ class MT19937_64 {
   public reseed(): void {
     const entropy = collectEntropySeeds();
     const words32 = generateSeedSeq(entropy, NN * 2);
+    let nonZero = false;
     for (let i = 0; i < NN; i++) {
       const lo = BigInt(words32[i * 2] >>> 0);
       const hi = BigInt(words32[i * 2 + 1] >>> 0);
-      this.mt[i] = ((hi << B32) | lo) & MASK_64;
+      const w = ((hi << B32) | lo) & MASK_64;
+      if (w !== B0) nonZero = true;
+      this.mt[i] = w;
     }
+    if (!nonZero) this.mt[0] = UM;
     this.mti = NN;
+  }
+
+  // Trộn thêm entropy mới (CSPRNG + high_resolution_clock + heap jitter) vào trạng thái 64-bit và bỏ qua số bước ngẫu nhiên để chống đoán chuỗi
+  public perturbEntropy(): void {
+    const entropy = collectEntropySeeds();
+    const words32 = generateSeedSeq(entropy, NN * 2);
+    let nonZero = false;
+    for (let i = 0; i < NN; i++) {
+      const lo = BigInt(words32[i * 2] >>> 0);
+      const hi = BigInt(words32[i * 2 + 1] >>> 0);
+      const w = (this.mt[i] ^ ((hi << B32) | lo)) & MASK_64;
+      if (w !== B0) nonZero = true;
+      this.mt[i] = w;
+    }
+    if (!nonZero) this.mt[0] = UM;
+    this.mti = NN;
+    const warmSkip = 1 + Number(this.nextUint64() & B7);
+    for (let k = 0; k < warmSkip; k++) {
+      this.nextUint64();
+    }
   }
 
   public nextUint64(): bigint {
@@ -164,6 +223,11 @@ class MT19937_64 {
 
 const rng = new MT19937_64();
 
+export function randInt1e18(): bigint {
+  rng.perturbEntropy();
+  return rng.randIntBig(B1, E18);
+}
+
 export function randInt(l: number, r: number): number {
   const lo = Math.floor(Math.min(l, r));
   const hi = Math.floor(Math.max(l, r));
@@ -174,7 +238,43 @@ export function rollDie6(): number {
   return randInt(1, 6);
 }
 
+// Tung cặp 2 xúc xắc dùng randInt(1, 1e18) khó đoán & giảm tỉ lệ ra ĐÔI (~7% trung bình từ biên độ động 4–10%, giảm tiếp nếu đã ra đôi liên tiếp), giữ nguyên phân bố đều 1/6 cho từng mặt 1..6.
+export function rollDicePair(prevDoublesCount = 0): [number, number] {
+  const minT =
+    prevDoublesCount >= 2
+      ? DOUBLE_MIN_S2
+      : prevDoublesCount === 1
+      ? DOUBLE_MIN_S1
+      : DOUBLE_MIN_BASE;
+  const maxT =
+    prevDoublesCount >= 2
+      ? DOUBLE_MAX_S2
+      : prevDoublesCount === 1
+      ? DOUBLE_MAX_S1
+      : DOUBLE_MAX_BASE;
+
+  rng.perturbEntropy();
+  const threshold = rng.randIntBig(minT, maxT);
+  const draw = randInt1e18();
+  if (draw <= threshold) {
+    const face = Number(rng.randIntBig(B1, B6));
+    return [face, face];
+  }
+
+  const pairIdx = Number(rng.randIntBig(B0, B30_MAX));
+  const d1 = Math.floor(pairIdx / 5) + 1;
+  const raw2 = (pairIdx % 5) + 1;
+  const d2 = raw2 >= d1 ? raw2 + 1 : raw2;
+  return [d1, d2];
+}
+
+export function rollTrioDice(): [number, number, number] {
+  rng.perturbEntropy();
+  return [rollDie6(), rollDie6(), rollDie6()];
+}
+
 export function randUnit(): number {
+  rng.perturbEntropy();
   const u32 = Number(rng.nextUint64() & MASK_32);
   return u32 / 0x100000000;
 }

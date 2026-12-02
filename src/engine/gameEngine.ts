@@ -1,7 +1,7 @@
 import { MAPS } from "@/data/maps";
 import { CHANCE_CARDS, TREASURE_CARDS } from "@/data/cards";
 import { formatVNDFull, formatVNDShort } from "@/lib/format";
-import { randInt, randUnit, rollDie6 } from "@/lib/mt19937_64";
+import { randInt, randUnit, rollDicePair, rollTrioDice } from "@/lib/mt19937_64";
 import {
   Card,
   GameMap,
@@ -918,10 +918,8 @@ export function submitTaiXiuChoice(
   const dealer = state.players.find((p) => p.id === duel.dealerId);
   if (!challenger || !dealer) return prev;
 
-  // Tung 3 xúc xắc Tài Xỉu bằng bộ sinh mt19937_64 64-bit chuẩn xác
-  const d1 = rollDie6();
-  const d2 = rollDie6();
-  const d3 = rollDie6();
+  // Tung 3 xúc xắc Tài Xỉu bằng bộ sinh mt19937_64 64-bit chuẩn xác kèm trộn entropy mới
+  const [d1, d2, d3] = rollTrioDice();
   const sum = d1 + d2 + d3;
   const isBao = d1 === d2 && d2 === d3;
   const outcome: TaiXiuChoice = isBao ? "bao" : sum >= 11 ? "tai" : "xiu";
@@ -1380,8 +1378,7 @@ export function shakeBowlForRoll(prev: GameState): GameState {
 
   const state = cloneState(prev);
   state.activeCard = null;
-  const d1 = rollDie6();
-  const d2 = rollDie6();
+  const [d1, d2] = rollDicePair(prev.doublesCount || 0);
   state.dice = [d1, d2];
   state.turnPhase = "squeeze";
   state.turnDeadline = nextDeadline();
@@ -1405,8 +1402,7 @@ export function rollDiceAndMove(prev: GameState): GameState {
 
   const state = cloneState(prev);
   state.activeCard = null;
-  const d1 = rollDie6();
-  const d2 = rollDie6();
+  const [d1, d2] = rollDicePair(prev.doublesCount || 0);
   return beginMovementWithDice(state, d1, d2);
 }
 
